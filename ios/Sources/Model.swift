@@ -23,6 +23,30 @@ final class Model: ObservableObject {
     @Published var speakerOn = true
     @Published var speaking: Set<Int> = []
     @Published var passwordFor: RoomInfo?
+    @Published var cameraOn = false
+    @Published var videos: [VideoTile] = []
+
+    struct VideoTile: Identifiable {
+        let id: String
+        let name: String
+        let isScreen: Bool
+        let track: VideoTrack
+    }
+
+    // Beállítások (UserDefaults): a hangbeállítások a következő csatlakozáskor lépnek életbe.
+    @Published var autoJoin: Bool = UserDefaults.standard.object(forKey: "autoJoin") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoJoin, forKey: "autoJoin") }
+    }
+    @Published var noiseSuppression: Bool = UserDefaults.standard.object(forKey: "ns") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(noiseSuppression, forKey: "ns") }
+    }
+    @Published var echoCancellation: Bool = UserDefaults.standard.object(forKey: "ec") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(echoCancellation, forKey: "ec") }
+    }
+    @Published var autoGain: Bool = UserDefaults.standard.object(forKey: "agc") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoGain, forKey: "agc") }
+    }
+    private var autoJoinDone = false
 
     private var wsTask: URLSessionWebSocketTask?
     private var generation = 0
@@ -124,6 +148,17 @@ final class Model: ObservableObject {
         if let m = decodeJSON(Me.self, from: s["me"]) { me = m }
         if let arr = s["rooms"] as? [Any] { rooms = arr.compactMap { decodeJSON(RoomInfo.self, from: $0) } }
         if let arr = s["members"] as? [Any] { members = arr.compactMap { decodeJSON(Member.self, from: $0) } }
+        autoJoinFirstRoom()
+    }
+
+    /// Belépés után egyszer automatikusan az első szabad (jelszó nélküli, nem rangzáras) szobához csatlakozik.
+    private func autoJoinFirstRoom() {
+        guard autoJoin, !autoJoinDone, voiceRoom == nil, !rooms.isEmpty, me != nil else { return }
+        let myPos = me?.position ?? 0
+        let all = me?.perms?.contains("manage_rooms") == true
+        guard let first = treeOrder(rooms).map({ $0.room }).first(where: { ($0.hasPassword ?? false) == false && (all || ($0.minPosition ?? 0) <= myPos) }) else { return }
+        autoJoinDone = true
+        Task { await joinVoice(first, password: nil) }
     }
 
     private func handle(_ text: String) {
@@ -213,7 +248,8 @@ final class Model: ObservableObject {
             guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let url = j["url"] as? String, let token = j["token"] as? String else { return }
             await disconnectLK()
-            let r = Room()
+            let opts = AudioCaptureOptions(echoCancellation: echoCancellation, noiseSuppression: noiseSuppression, autoGainControl: autoGain)
+            let r = Room(roomOptions: RoomOptions(defaultAudioCaptureOptions: opts))
             try await r.connect(url: url, token: token)
             lk = r
             voiceRoom = room.id
@@ -232,6 +268,8 @@ final class Model: ObservableObject {
     func leaveVoice() async {
         if voiceRoom == nil && lk == nil { return }
         voiceRoom = nil
+        cameraOn = false
+        videos = []
         speaking = []
         speakTask?.cancel()
         await disconnectLK()
@@ -247,6 +285,31 @@ final class Model: ObservableObject {
         let on = !micMuted
         if let r = lk { Task { try? await r.localParticipant.setMicrophone(enabled: on) } }
         sendState()
+    }
+
+    func toggleCamera() {
+        guard let r = lk else { return }
+        let on = !cameraOn
+        Task {
+            do { try await r.localParticipant.setCamera(enabled: on); cameraOn = on }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func refreshVideos(_ r: Room) {
+        var out: [VideoTile] = []
+        func collect(_ p: Participant, _ name: String) {
+            for pub in p.trackPublications.values {
+                guard let t = pub.track as? VideoTrack, !pub.isMuted else { continue }
+                out.append(VideoTile(id: (p.identity?.stringValue ?? name) + "/" + String(describing: pub.sid), name: name, isScreen: pub.source == .screenShareVideo, track: t))
+            }
+        }
+        collect(r.localParticipant, me?.name ?? "")
+        for p in r.remoteParticipants.values {
+            let uid = Int((p.identity?.stringValue ?? "").dropFirst()) ?? -1
+            collect(p, members.first { $0.id == uid }?.name ?? (p.name ?? ""))
+        }
+        if out.map({ $0.id }) != videos.map({ $0.id }) { videos = out }
     }
 
     func toggleSpeaker() {
@@ -270,6 +333,7 @@ final class Model: ObservableObject {
                     }
                     if r.localParticipant.isSpeaking, let my = self.me?.id { out.insert(my) }
                     self.speaking = out
+                    self.refreshVideos(r)
                 }
                 try? await Task.sleep(nanoseconds: 400_000_000)
             }

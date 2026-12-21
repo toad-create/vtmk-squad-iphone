@@ -1,4 +1,6 @@
 import SwiftUI
+import AVFoundation
+import LiveKit
 
 private let bg = Color(red: 0.043, green: 0.059, blue: 0.11)
 private let card = Color(red: 0.075, green: 0.102, blue: 0.176)
@@ -81,6 +83,7 @@ struct LoginView: View {
 
 struct MainView: View {
     @EnvironmentObject var model: Model
+    @State private var showSettings = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,10 +94,13 @@ struct MainView: View {
                     else if let me = model.me { Text(me.name).font(.caption).foregroundColor(muted) }
                 }
                 Spacer()
+                Button("⚙︎") { showSettings = true }.font(.title3).padding(.trailing, 8)
                 Button(L("Kilépés", "Sign out", "Abmelden")) { model.logout() }
             }
             .padding(.horizontal, 16).padding(.vertical, 10).background(Color.black.opacity(0.35))
+            .sheet(isPresented: $showSettings) { SettingsView() }
             if let c = model.chatRoom { ChatView(roomId: c) } else { RoomListView() }
+            if !model.videos.isEmpty { VideoStrip() }
             if model.voiceRoom != nil { VoiceBar() }
         }
         .sheet(item: $model.passwordFor) { room in PasswordSheet(room: room) }
@@ -224,6 +230,7 @@ struct VoiceBar: View {
         HStack(spacing: 8) {
             Text(L("Hangban: ", "In voice: ", "In Sprache: ") + name).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             barButton(model.micMuted ? "🔇" : "🎤") { model.toggleMic() }
+            barButton(model.cameraOn ? "📹" : "📷") { model.toggleCamera() }
             barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
             Button(action: { Task { await model.leaveVoice() } }) {
                 Text("✕").padding(.horizontal, 12).padding(.vertical, 8).background(Color.red).cornerRadius(8)
@@ -254,5 +261,56 @@ struct PasswordSheet: View {
                 Button("OK") { Task { await model.joinVoice(room, password: password) } }
             }
         }.padding(24)
+    }
+}
+
+struct VideoStrip: View {
+    @EnvironmentObject var model: Model
+    @State private var big: String?
+
+    var body: some View {
+        let shown = big.flatMap { id in model.videos.filter { $0.id == id } } ?? model.videos
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(shown) { v in
+                    ZStack(alignment: .bottomLeading) {
+                        SwiftUIVideoView(v.track, layoutMode: .fit).background(Color.black)
+                        Text((v.isScreen ? "🖥 " : "📹 ") + v.name).font(.caption).padding(4).background(Color.black.opacity(0.6))
+                    }
+                    .frame(width: big == nil ? 240 : UIScreen.main.bounds.width - 16, height: big == nil ? 135 : 220)
+                    .cornerRadius(8)
+                    .onTapGesture { big = (big == nil) ? v.id : nil }
+                }
+            }.padding(8)
+        }
+        .background(Color.black.opacity(0.4))
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var model: Model
+    @Environment(\.presentationMode) private var presentation
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section(header: Text(L("Csatlakozás", "Joining", "Beitreten"))) {
+                    Toggle(L("Belépéskor automatikus csatlakozás az első szobához", "Join the first room automatically", "Beim Start automatisch dem ersten Raum beitreten"), isOn: $model.autoJoin)
+                }
+                Section(header: Text(L("Mikrofon", "Microphone", "Mikrofon")),
+                        footer: Text(L("A hangbeállítások a következő csatlakozáskor lépnek életbe (lépj ki a szobából és vissza).", "Audio options apply the next time you join a room.", "Audio-Optionen gelten beim nächsten Beitritt."))) {
+                    Toggle(L("Zajszűrés (pl. zörej, ha a kezedben van)", "Noise suppression (e.g. handling noise)", "Rauschunterdrückung (z. B. Griffgeräusche)"), isOn: $model.noiseSuppression)
+                    Toggle(L("Visszhangszűrés", "Echo cancellation", "Echounterdrückung"), isOn: $model.echoCancellation)
+                    Toggle(L("Automatikus hangerő", "Automatic gain", "Automatische Verstärkung"), isOn: $model.autoGain)
+                    Button(L("iOS mikrofonmód (Hangkiemelés)…", "iOS microphone mode (Voice Isolation)…", "iOS-Mikrofonmodus (Stimmisolierung)…")) {
+                        if #available(iOS 15.0, *) { AVCaptureDevice.showSystemUserInterface(.microphoneModes) }
+                    }
+                }
+                Section(footer: Text(L("A Hangkiemelés iPhone XS-től és újabb készülékeken érhető el. iPhone 7-en a fenti zajszűrés működik.", "Voice Isolation needs iPhone XS or newer. On iPhone 7 the noise suppression above is used.", "Stimmisolierung ab iPhone XS. Beim iPhone 7 gilt die Rauschunterdrückung oben."))) { EmptyView() }
+            }
+            .navigationBarTitle(L("Beállítások", "Settings", "Einstellungen"), displayMode: .inline)
+            .navigationBarItems(trailing: Button(L("Kész", "Done", "Fertig")) { presentation.wrappedValue.dismiss() })
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
     }
 }
