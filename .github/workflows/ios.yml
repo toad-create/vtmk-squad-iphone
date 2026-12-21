@@ -3,6 +3,8 @@ name: VTMK SQUAD iPhone
 on:
   push:
     branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+    tags: ['ios-v*']
   workflow_dispatch:
 
 permissions:
@@ -11,9 +13,11 @@ permissions:
 jobs:
   ipa:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app || true
       - name: Project
         working-directory: ios
         run: |
@@ -21,24 +25,14 @@ jobs:
           xcodegen generate
       - name: Build (unsigned)
         working-directory: ios
+        shell: bash
         run: |
-          set -o pipefail
           xcodebuild -project VTMKSquad.xcodeproj -scheme VTMKSquad -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log || true
-          if ! grep -q "BUILD SUCCEEDED" build.log; then
-            echo "===== HIBAK ====="
-            grep -nE "error:|fatal error|Undefined symbol|failed" build.log | head -60
-            exit 1
-          fi
-      - name: Entitlements
-        continue-on-error: true
-        run: |
-          curl -fsSL -o ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
-          chmod +x ldid
-          APP=ios/build/Build/Products/Release-iphoneos/VTMKSquad.app
-          ./ldid -Sios/entitlements/Broadcast.entitlements "$APP/PlugIns/BroadcastExtension.appex/BroadcastExtension"
-          ./ldid -Sios/entitlements/App.entitlements "$APP/VTMKSquad"
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 && rc=0 || rc=$?
+          tail -n 5 build.log
+          echo "===== HIBAK ====="; grep -E "error:" build.log | sort -u | head -n 30
+          exit $rc
       - name: IPA
         run: |
           mkdir -p out/Payload
@@ -49,8 +43,8 @@ jobs:
           name: VTMK-SQUAD-iPhone
           path: out/VTMK-SQUAD-iPhone.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: failure()
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        uses: softprops/action-gh-release@v2
         with:
-          name: build-log
-          path: ios/build.log
+          files: out/VTMK-SQUAD-iPhone.ipa
