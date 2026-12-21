@@ -249,7 +249,7 @@ final class Model: ObservableObject {
             guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let url = j["url"] as? String, let token = j["token"] as? String else { return }
             await disconnectLK()
-            let opts = AudioCaptureOptions(echoCancellation: echoCancellation, noiseSuppression: noiseSuppression, autoGainControl: autoGain)
+            let opts = AudioCaptureOptions(echoCancellation: echoCancellation, autoGainControl: autoGain, noiseSuppression: noiseSuppression)
             let r = Room(roomOptions: RoomOptions(defaultScreenShareCaptureOptions: ScreenShareCaptureOptions(useBroadcastExtension: true), defaultAudioCaptureOptions: opts))
             try await r.connect(url: url, token: token)
             lk = r
