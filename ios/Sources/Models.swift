@@ -75,3 +75,15 @@ func treeOrder(_ rooms: [RoomInfo]) -> [(room: RoomInfo, depth: Int)] {
     walk(0, 0)
     return out
 }
+
+/// Üzenet kézi értelmezése (ellenállóbb, mint a Codable: hiányzó vagy null mezők nem rontják el az egész listát).
+func parseMsg(_ any: Any?) -> Msg? {
+    guard let d = any as? [String: Any], let id = d["id"] as? Int else { return nil }
+    var file: FileInfo?
+    if let f = d["file"] as? [String: Any], let fid = f["id"] as? String {
+        file = FileInfo(id: fid, name: f["name"] as? String, mime: f["mime"] as? String)
+    }
+    return Msg(id: id, roomId: d["room_id"] as? Int, userId: d["user_id"] as? Int ?? 0,
+               userName: d["user_name"] as? String ?? "?", text: d["text"] as? String ?? "",
+               createdAt: d["created_at"] as? Int ?? 0, file: file)
+}

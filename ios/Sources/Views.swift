@@ -100,7 +100,7 @@ struct MainView: View {
             .padding(.horizontal, 16).padding(.vertical, 10).background(Color.black.opacity(0.35))
             .sheet(isPresented: $showSettings) { SettingsView() }
             if let c = model.chatRoom { ChatView(roomId: c) } else { RoomListView() }
-            if !model.videos.isEmpty { VideoStrip() }
+            if !model.videos.isEmpty { VideoStrip().frame(height: 160).layoutPriority(2) }
             if model.voiceRoom != nil { VoiceBar() }
         }
         .sheet(item: $model.passwordFor) { room in PasswordSheet(room: room) }
@@ -280,7 +280,7 @@ struct VideoStrip: View {
                         SwiftUIVideoView(v.track, layoutMode: .fit).background(Color.black)
                         Text((v.isScreen ? "🖥 " : "📹 ") + v.name).font(.caption).padding(4).background(Color.black.opacity(0.6))
                     }
-                    .frame(width: big == nil ? 240 : UIScreen.main.bounds.width - 16, height: big == nil ? 135 : 220)
+                    .frame(width: big == nil ? 240 : UIScreen.main.bounds.width - 16, height: 135)
                     .cornerRadius(8)
                     .onTapGesture { big = (big == nil) ? v.id : nil }
                 }

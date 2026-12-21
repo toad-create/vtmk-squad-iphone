@@ -48,6 +48,8 @@ final class Model: ObservableObject {
         didSet { UserDefaults.standard.set(autoGain, forKey: "agc") }
     }
     private var autoJoinDone = false
+    private var voicePassword: String?
+    private var rejoining = false
 
     private var wsTask: URLSessionWebSocketTask?
     private var generation = 0
@@ -96,6 +98,20 @@ final class Model: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// A szerver a WebSocket megszakadásakor (pl. zárolt képernyő) kiveszi a felhasználót a hangszobából, miközben a
+    /// hangkapcsolat él. Újracsatlakozáskor ezért jelezzük neki, hogy még bent vagyunk (a meglévő hangkapcsolatot nem bontjuk).
+    private func reassertVoice() {
+        guard let room = voiceRoom, lk != nil else { return }
+        var body: [String: Any] = [:]
+        if let p = voicePassword, !p.isEmpty { body["password"] = p }
+        Task { _ = try? await Api.call("POST", "/api/rooms/\(room)/join", body: body) ; sendState() }
+    }
+
+    /// Az app előtérbe kerülésekor azonnal újracsatlakozik, ha a WebSocket közben megszakadt.
+    func appBecameActive() {
+        if loggedIn && !online { connectWs() }
     }
 
     func logout() {
@@ -170,6 +186,7 @@ final class Model: ObservableObject {
         case "hello":
             online = true
             if let st = ev["state"] as? [String: Any] { applyState(st) }
+            reassertVoice()
             if let c = chatRoom { loadMessages(c) }
             sendState()
         case "presence":
@@ -187,7 +204,7 @@ final class Model: ObservableObject {
         case "server":
             if let srv = ev["server"] as? [String: Any], let n = srv["name"] as? String { serverName = n }
         case "message":
-            if let m = decodeJSON(Msg.self, from: ev["message"]), let room = m.roomId {
+            if let m = parseMsg(ev["message"]), let room = m.roomId {
                 if var list = messages[room], !list.contains(where: { $0.id == m.id }) { list.append(m); messages[room] = list }
                 if chatRoom != room && m.userId != me?.id { unread[room, default: 0] += 1 }
             }
@@ -223,7 +240,7 @@ final class Model: ObservableObject {
             do {
                 let data = try await Api.call("GET", "/api/rooms/\(room)/messages?limit=80")
                 if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let arr = obj["messages"] as? [Any] {
-                    messages[room] = arr.compactMap { decodeJSON(Msg.self, from: $0) }
+                    messages[room] = arr.compactMap { parseMsg($0) }
                 }
             } catch let e as ApiError { error = e.message } catch { }
         }
@@ -254,6 +271,7 @@ final class Model: ObservableObject {
             try await r.connect(url: url, token: token)
             lk = r
             voiceRoom = room.id
+            voicePassword = password
             passwordFor = nil
             try? await r.localParticipant.setMicrophone(enabled: !micMuted)
             applySpeaker()
@@ -338,6 +356,13 @@ final class Model: ObservableObject {
         speakTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self = self else { return }
+                if let r = self.lk, r.connectionState == .disconnected, let room = self.voiceRoom, !self.rejoining,
+                   let info = self.rooms.first(where: { $0.id == room }) {
+                    // A hangkapcsolat megszakadt (pl. zárolt képernyő): magától újracsatlakozik ugyanabba a szobába.
+                    self.rejoining = true
+                    await self.joinVoice(info, password: self.voicePassword)
+                    self.rejoining = false
+                }
                 if let r = self.lk {
                     var out = Set<Int>()
                     for p in r.remoteParticipants.values where p.isSpeaking {
