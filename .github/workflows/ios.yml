@@ -32,11 +32,13 @@ jobs:
             exit 1
           fi
       - name: Entitlements
+        continue-on-error: true
         run: |
-          brew install ldid
+          curl -fsSL -o ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
+          chmod +x ldid
           APP=ios/build/Build/Products/Release-iphoneos/VTMKSquad.app
-          ldid -Sios/entitlements/Broadcast.entitlements "$APP/PlugIns/BroadcastExtension.appex/BroadcastExtension"
-          ldid -Sios/entitlements/App.entitlements "$APP/VTMKSquad"
+          ./ldid -Sios/entitlements/Broadcast.entitlements "$APP/PlugIns/BroadcastExtension.appex/BroadcastExtension"
+          ./ldid -Sios/entitlements/App.entitlements "$APP/VTMKSquad"
       - name: IPA
         run: |
           mkdir -p out/Payload
