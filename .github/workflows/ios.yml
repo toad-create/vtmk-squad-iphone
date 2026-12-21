@@ -3,6 +3,8 @@ name: VTMK SQUAD iPhone
 on:
   push:
     branches: [main]
+    paths: ['ios/**', '.github/workflows/mobile-ios.yml']
+    tags: ['ios-v*']
   workflow_dispatch:
 
 permissions:
@@ -14,6 +16,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app || true
       - name: Project
         working-directory: ios
         run: |
@@ -35,3 +39,8 @@ jobs:
           name: VTMK-SQUAD-iPhone
           path: out/VTMK-SQUAD-iPhone.ipa
           if-no-files-found: error
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/VTMK-SQUAD-iPhone.ipa
