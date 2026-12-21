@@ -1,0 +1,39 @@
+name: VTMK SQUAD Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/mobile-android.yml']
+    tags: ['android-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Build the release APK
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+      - name: Rename
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk out/VTMK-SQUAD-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VTMK-SQUAD-Android
+          path: out/VTMK-SQUAD-Android.apk
+          if-no-files-found: error
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/VTMK-SQUAD-Android.apk
