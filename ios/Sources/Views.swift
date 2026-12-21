@@ -227,22 +227,24 @@ struct VoiceBar: View {
 
     var body: some View {
         let name = model.rooms.first { $0.id == model.voiceRoom }?.name ?? ""
-        HStack(spacing: 8) {
+        VStack(spacing: 6) {
             Text(L("Hangban: ", "In voice: ", "In Sprache: ") + name).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            barButton(model.micMuted ? "🔇" : "🎤") { model.toggleMic() }
-            barButton(model.screenOn ? "🟥" : "🖥") { model.toggleScreen() }
-            barButton(model.cameraOn ? "📹" : "📷") { model.toggleCamera() }
-            barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
-            Button(action: { Task { await model.leaveVoice() } }) {
-                Text("✕").padding(.horizontal, 12).padding(.vertical, 8).background(Color.red).cornerRadius(8)
-            }.buttonStyle(.plain)
+            HStack(spacing: 6) {
+                barButton(model.micMuted ? "🔇" : "🎤") { model.toggleMic() }
+                barButton(model.screenOn ? "🟥🖥" : "🖥") { model.toggleScreen() }
+                barButton(model.cameraOn ? "📹" : "📷") { model.toggleCamera() }
+                barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
+                Button(action: { Task { await model.leaveVoice() } }) {
+                    Text("✕").frame(maxWidth: .infinity).padding(.vertical, 8).background(Color.red).cornerRadius(8)
+                }.buttonStyle(.plain)
+            }
         }
         .padding(10).background(Color(red: 0.086, green: 0.129, blue: 0.23))
     }
 
     private func barButton(_ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).padding(.horizontal, 12).padding(.vertical, 8).overlay(RoundedRectangle(cornerRadius: 8).stroke(muted.opacity(0.5)))
+            Text(label).frame(maxWidth: .infinity).padding(.vertical, 8).overlay(RoundedRectangle(cornerRadius: 8).stroke(muted.opacity(0.5)))
         }.buttonStyle(.plain)
     }
 }
