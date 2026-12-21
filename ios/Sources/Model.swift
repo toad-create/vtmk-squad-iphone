@@ -24,6 +24,7 @@ final class Model: ObservableObject {
     @Published var speaking: Set<Int> = []
     @Published var passwordFor: RoomInfo?
     @Published var cameraOn = false
+    @Published var screenOn = false
     @Published var videos: [VideoTile] = []
 
     struct VideoTile: Identifiable {
@@ -249,7 +250,7 @@ final class Model: ObservableObject {
                   let url = j["url"] as? String, let token = j["token"] as? String else { return }
             await disconnectLK()
             let opts = AudioCaptureOptions(echoCancellation: echoCancellation, noiseSuppression: noiseSuppression, autoGainControl: autoGain)
-            let r = Room(roomOptions: RoomOptions(defaultAudioCaptureOptions: opts))
+            let r = Room(roomOptions: RoomOptions(defaultScreenShareCaptureOptions: ScreenShareCaptureOptions(useBroadcastExtension: true), defaultAudioCaptureOptions: opts))
             try await r.connect(url: url, token: token)
             lk = r
             voiceRoom = room.id
@@ -269,6 +270,7 @@ final class Model: ObservableObject {
         if voiceRoom == nil && lk == nil { return }
         voiceRoom = nil
         cameraOn = false
+        screenOn = false
         videos = []
         speaking = []
         speakTask?.cancel()
@@ -292,6 +294,16 @@ final class Model: ObservableObject {
         let on = !cameraOn
         Task {
             do { try await r.localParticipant.setCamera(enabled: on); cameraOn = on }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    /// Teljes képernyő megosztása: az iOS rendszer-felvétel választója ("Közvetítés indítása") jelenik meg.
+    func toggleScreen() {
+        guard let r = lk else { return }
+        let on = !screenOn
+        Task {
+            do { try await r.localParticipant.setScreenShare(enabled: on); screenOn = on }
             catch { self.error = error.localizedDescription }
         }
     }

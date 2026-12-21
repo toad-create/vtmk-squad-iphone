@@ -230,6 +230,7 @@ struct VoiceBar: View {
         HStack(spacing: 8) {
             Text(L("Hangban: ", "In voice: ", "In Sprache: ") + name).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             barButton(model.micMuted ? "🔇" : "🎤") { model.toggleMic() }
+            barButton(model.screenOn ? "🟥" : "🖥") { model.toggleScreen() }
             barButton(model.cameraOn ? "📹" : "📷") { model.toggleCamera() }
             barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
             Button(action: { Task { await model.leaveVoice() } }) {
