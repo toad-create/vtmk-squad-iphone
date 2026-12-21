@@ -108,6 +108,7 @@ struct MainView: View {
             }
         }
         .sheet(item: $model.passwordFor) { room in PasswordSheet(room: room) }
+        .sheet(isPresented: $model.showScreenPicker) { ScreenPickerSheet { model.stopScreen() } }
     }
 }
 

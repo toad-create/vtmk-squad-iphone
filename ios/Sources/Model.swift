@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
 import LiveKit
+import CoreMedia
+import CoreVideo
 
 @MainActor
 final class Model: ObservableObject {
@@ -25,6 +27,10 @@ final class Model: ObservableObject {
     @Published var passwordFor: RoomInfo?
     @Published var cameraOn = false
     @Published var screenOn = false
+    @Published var showScreenPicker = false
+    private var screenReceiver: ScreenReceiver?
+    private var screenTrack: LocalVideoTrack?
+    private var screenPub: LocalTrackPublication?
     @Published var videos: [VideoTile] = []
 
     struct VideoTile: Identifiable {
@@ -285,7 +291,7 @@ final class Model: ObservableObject {
                   let url = j["url"] as? String, let token = j["token"] as? String else { return }
             await disconnectLK()
             let opts = AudioCaptureOptions(echoCancellation: echoCancellation, autoGainControl: autoGain, noiseSuppression: noiseSuppression)
-            let r = Room(roomOptions: RoomOptions(defaultScreenShareCaptureOptions: ScreenShareCaptureOptions(useBroadcastExtension: true), defaultAudioCaptureOptions: opts))
+            let r = Room(roomOptions: RoomOptions(defaultAudioCaptureOptions: opts))
             try await r.connect(url: url, token: token)
             lk = r
             voiceRoom = room.id
@@ -308,7 +314,7 @@ final class Model: ObservableObject {
         if voiceRoom == nil && lk == nil { return }
         voiceRoom = nil
         cameraOn = false
-        screenOn = false
+        stopScreen()
         videos = []
         speaking = []
         speakTask?.cancel()
@@ -336,14 +342,46 @@ final class Model: ObservableObject {
         }
     }
 
-    /// Teljes képernyő megosztása: az iOS rendszer-felvétel választója ("Közvetítés indítása") jelenik meg.
+    /// Teljes képernyő megosztása: az iOS rendszer-közvetítő (ReplayKit) képkockákat küld a kiegészítőn át ide.
     func toggleScreen() {
-        guard let r = lk else { return }
-        let on = !screenOn
-        Task {
-            do { try await r.localParticipant.setScreenShare(enabled: on); screenOn = on }
-            catch { self.error = error.localizedDescription }
+        if screenOn { stopScreen(); return }
+        guard lk != nil else { return }
+        let rec = ScreenReceiver()
+        rec.onFrame = { [weak self] pixels in self?.pushScreenFrame(pixels) }
+        rec.onConnected = { [weak self] in self?.showScreenPicker = false }
+        rec.onEnded = { [weak self] in self?.stopScreen() }
+        do { try rec.start() } catch { self.error = "A képernyőmegosztás nem indítható: \(error.localizedDescription)"; return }
+        screenReceiver = rec
+        screenOn = true
+        showScreenPicker = true
+        // Ha egy perc alatt nem indul el a rendszer-közvetítés, leáll a várakozás.
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard let self = self, self.screenOn, self.screenTrack == nil else { return }
+            self.stopScreen()
         }
+    }
+
+    func stopScreen() {
+        screenReceiver?.stop(); screenReceiver = nil
+        showScreenPicker = false
+        screenOn = false
+        let pub = screenPub, r = lk
+        screenTrack = nil; screenPub = nil
+        if let pub = pub, let r = r { Task { try? await r.localParticipant.unpublish(publication: pub) } }
+    }
+
+    private func pushScreenFrame(_ pixels: CVPixelBuffer) {
+        guard screenOn, let r = lk else { return }
+        if screenTrack == nil {
+            let t = LocalVideoTrack.createBufferTrack()
+            screenTrack = t
+            Task { [weak self] in
+                let pub = try? await r.localParticipant.publish(videoTrack: t)
+                self?.screenPub = pub
+            }
+        }
+        if let cap = screenTrack?.capturer as? BufferCapturer, let sample = ScreenReceiver.sampleBuffer(from: pixels) { cap.capture(sample) }
     }
 
     private func refreshVideos(_ r: Room) {
