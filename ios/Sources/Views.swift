@@ -1,0 +1,258 @@
+import SwiftUI
+
+private let bg = Color(red: 0.043, green: 0.059, blue: 0.11)
+private let card = Color(red: 0.075, green: 0.102, blue: 0.176)
+private let brand = Color(red: 0.184, green: 0.42, blue: 1.0)
+private let accent = Color(red: 1.0, green: 0.604, blue: 0.122)
+private let muted = Color(red: 0.56, green: 0.6, blue: 0.71)
+private let good = Color(red: 0.07, green: 0.72, blue: 0.42)
+
+/// Egyszerű, három nyelvű feliratok (a rendszer nyelve szerint).
+func L(_ hu: String, _ en: String, _ de: String) -> String {
+    let code = Locale.preferredLanguages.first?.prefix(2) ?? "en"
+    switch code {
+    case "hu": return hu
+    case "de": return de
+    default: return en
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var model: Model
+
+    var body: some View {
+        ZStack {
+            bg.ignoresSafeArea()
+            if model.loggedIn { MainView() } else { LoginView() }
+        }
+        .alert(isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Alert(title: Text("VTMK SQUAD"), message: Text(model.error ?? ""), dismissButton: .default(Text("OK")))
+        }
+    }
+}
+
+struct LoginView: View {
+    @EnvironmentObject var model: Model
+    @State private var server = ""
+    @State private var login = ""
+    @State private var name = ""
+    @State private var password = ""
+    @State private var registering = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("VTMK SQUAD").font(.system(size: 32, weight: .heavy)).foregroundColor(accent).padding(.top, 60)
+                field(L("Szerver címe", "Server address", "Serveradresse"), text: $server, secure: false, keyboard: .URL)
+                if registering {
+                    field(L("Felhasználónév", "Username", "Benutzername"), text: $name, secure: false, keyboard: .default)
+                    field(L("E-mail", "E-mail", "E-Mail"), text: $login, secure: false, keyboard: .emailAddress)
+                } else {
+                    field(L("E-mail vagy felhasználónév", "E-mail or username", "E-Mail oder Benutzername"), text: $login, secure: false, keyboard: .emailAddress)
+                }
+                field(L("Jelszó", "Password", "Passwort"), text: $password, secure: true, keyboard: .default)
+                Button(action: submit) {
+                    Text(registering ? L("Fiók létrehozása", "Create account", "Konto erstellen") : L("Belépés", "Sign in", "Anmelden"))
+                        .bold().frame(maxWidth: .infinity).padding().background(brand).foregroundColor(.white).cornerRadius(12)
+                }.disabled(model.busy)
+                Button(registering ? L("Már van fiókom", "I already have an account", "Ich habe schon ein Konto") : L("Még nincs fiókom", "I need an account", "Ich brauche ein Konto")) { registering.toggle() }
+                if model.busy { Text(L("Csatlakozás…", "Connecting…", "Verbinde…")).foregroundColor(muted) }
+            }.padding(24)
+        }
+        .onAppear { server = model.savedServer; login = model.savedLogin }
+    }
+
+    private func field(_ title: String, text: Binding<String>, secure: Bool, keyboard: UIKeyboardType) -> some View {
+        Group {
+            if secure { SecureField(title, text: text) } else {
+                TextField(title, text: text).keyboardType(keyboard).autocapitalization(.none).disableAutocorrection(true)
+            }
+        }
+        .padding(12).background(card).cornerRadius(10).foregroundColor(.white)
+    }
+
+    private func submit() {
+        Task {
+            if registering { await model.signUp(server: server, name: name, email: login, password: password) }
+            else { await model.signIn(server: server, login: login, password: password) }
+        }
+    }
+}
+
+struct MainView: View {
+    @EnvironmentObject var model: Model
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(model.serverName.isEmpty ? "VTMK SQUAD" : model.serverName).font(.headline)
+                    if !model.online { Text(L("Újracsatlakozás…", "Reconnecting…", "Verbinde neu…")).font(.caption).foregroundColor(accent) }
+                    else if let me = model.me { Text(me.name).font(.caption).foregroundColor(muted) }
+                }
+                Spacer()
+                Button(L("Kilépés", "Sign out", "Abmelden")) { model.logout() }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10).background(Color.black.opacity(0.35))
+            if let c = model.chatRoom { ChatView(roomId: c) } else { RoomListView() }
+            if model.voiceRoom != nil { VoiceBar() }
+        }
+        .sheet(item: $model.passwordFor) { room in PasswordSheet(room: room) }
+    }
+}
+
+struct RoomListView: View {
+    @EnvironmentObject var model: Model
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L("Szobák", "Rooms", "Räume")).font(.footnote).foregroundColor(muted)
+                ForEach(treeOrder(model.rooms), id: \.room.id) { item in roomRow(item.room, item.depth) }
+                let on = model.members.filter { $0.online == true }
+                Text("\(L("Online", "Online", "Online")) — \(on.count)").font(.footnote).foregroundColor(muted).padding(.top, 8)
+                ForEach(on) { m in
+                    HStack { Circle().fill(good).frame(width: 9, height: 9); Text(m.name) }
+                }
+            }.padding(12)
+        }
+    }
+
+    private func roomRow(_ room: RoomInfo, _ depth: Int) -> some View {
+        let myPos = model.me?.position ?? 0
+        let canAll = model.me?.perms?.contains("manage_rooms") == true
+        let reserved = (room.minPosition ?? 0) > myPos && !canAll
+        let inRoom = model.members.filter { $0.voiceRoom == room.id }
+        let unread = model.unread[room.id] ?? 0
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(((room.hasPassword ?? false) || reserved) ? "🔒" : "#").foregroundColor(muted)
+                Text(room.name).fontWeight(.semibold)
+                Spacer()
+                if unread > 0 { Text("\(unread)").font(.caption).padding(.horizontal, 7).padding(.vertical, 1).background(Color.red).clipShape(Capsule()) }
+                if !reserved {
+                    Button(action: { Task { await model.joinVoice(room, password: nil) } }) {
+                        Text(model.voiceRoom == room.id ? "🔊" : "🎧").padding(6).overlay(RoundedRectangle(cornerRadius: 8).stroke(muted.opacity(0.5)))
+                    }.buttonStyle(.plain)
+                }
+            }
+            if reserved { Text(L("Magasabb rangnak fenntartva", "Reserved for a higher rank", "Für einen höheren Rang reserviert")).font(.caption).foregroundColor(muted) }
+            else if let t = room.topic, !t.isEmpty { Text(t).font(.caption).foregroundColor(muted) }
+            ForEach(inRoom) { m in
+                let talking = model.speaking.contains(m.id)
+                Text((talking ? "🔊 " : "• ") + m.name + ((m.micMuted == true || m.serverMuted == true) ? "  🔇" : ""))
+                    .font(.subheadline).foregroundColor(talking ? good : Color.white.opacity(0.85)).padding(.leading, 12)
+            }
+        }
+        .padding(12).background(card).cornerRadius(12).padding(.leading, CGFloat(depth) * 16)
+        .contentShape(Rectangle())
+        .onTapGesture { model.openRoom(room.id) }
+    }
+}
+
+struct ChatView: View {
+    @EnvironmentObject var model: Model
+    let roomId: Int
+    @State private var text = ""
+
+    var body: some View {
+        let room = model.rooms.first { $0.id == roomId }
+        let list = model.messages[roomId] ?? []
+        VStack(spacing: 0) {
+            HStack {
+                Button("‹ " + L("Vissza", "Back", "Zurück")) { model.chatRoom = nil }
+                Text("# " + (room?.name ?? "")).bold().frame(maxWidth: .infinity)
+                if let room = room {
+                    Button("🎧") { Task { await model.joinVoice(room, password: nil) } }
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 8)
+            if list.isEmpty {
+                Text(L("Még nincs üzenet.", "No messages yet.", "Noch keine Nachrichten.")).foregroundColor(muted).frame(maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(list) { m in MessageRow(m: m).id(m.id) }
+                        }.padding(.horizontal, 12)
+                    }
+                    .onChange(of: list.count) { _ in if let last = list.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+                    .onAppear { if let last = list.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+                }
+            }
+            HStack {
+                TextField(L("Üzenet", "Message", "Nachricht"), text: $text).padding(10).background(card).cornerRadius(10)
+                Button(L("Küldés", "Send", "Senden")) { model.send(text); text = "" }
+                    .padding(.horizontal, 12).padding(.vertical, 10).background(brand).foregroundColor(.white).cornerRadius(10)
+            }.padding(8)
+        }
+    }
+}
+
+struct MessageRow: View {
+    let m: Msg
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(m.userName).bold().foregroundColor(accent)
+                Text(Self.time(m.createdAt)).font(.caption).foregroundColor(muted)
+            }
+            if !m.text.isEmpty { Text(m.text) }
+            if let f = m.file {
+                if (f.mime ?? "").hasPrefix("image/"), let url = Api.fileURL(f.id) {
+                    AsyncImage(url: url) { img in img.resizable().scaledToFit() } placeholder: { ProgressView() }
+                        .frame(maxHeight: 220)
+                } else {
+                    Text("📎 " + (f.name ?? "")).foregroundColor(brand)
+                }
+            }
+        }
+    }
+
+    static func time(_ secs: Int) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(secs)))
+    }
+}
+
+struct VoiceBar: View {
+    @EnvironmentObject var model: Model
+
+    var body: some View {
+        let name = model.rooms.first { $0.id == model.voiceRoom }?.name ?? ""
+        HStack(spacing: 8) {
+            Text(L("Hangban: ", "In voice: ", "In Sprache: ") + name).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            barButton(model.micMuted ? "🔇" : "🎤") { model.toggleMic() }
+            barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
+            Button(action: { Task { await model.leaveVoice() } }) {
+                Text("✕").padding(.horizontal, 12).padding(.vertical, 8).background(Color.red).cornerRadius(8)
+            }.buttonStyle(.plain)
+        }
+        .padding(10).background(Color(red: 0.086, green: 0.129, blue: 0.23))
+    }
+
+    private func barButton(_ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).padding(.horizontal, 12).padding(.vertical, 8).overlay(RoundedRectangle(cornerRadius: 8).stroke(muted.opacity(0.5)))
+        }.buttonStyle(.plain)
+    }
+}
+
+struct PasswordSheet: View {
+    @EnvironmentObject var model: Model
+    let room: RoomInfo
+    @State private var password = ""
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(room.name).font(.headline)
+            SecureField(L("Szobajelszó", "Room password", "Raumpasswort"), text: $password).padding(12).background(card).cornerRadius(10)
+            HStack {
+                Button(L("Mégse", "Cancel", "Abbrechen")) { model.passwordFor = nil }
+                Spacer()
+                Button("OK") { Task { await model.joinVoice(room, password: password) } }
+            }
+        }.padding(24)
+    }
+}

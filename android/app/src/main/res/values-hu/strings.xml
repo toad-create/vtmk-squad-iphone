@@ -1,0 +1,33 @@
+<resources>
+    <string name="server">Szerver címe</string>
+    <string name="server_hint">pl. https://squad.pelda.hu</string>
+    <string name="login_name">E-mail vagy felhasználónév</string>
+    <string name="email">E-mail</string>
+    <string name="username">Felhasználónév</string>
+    <string name="password">Jelszó</string>
+    <string name="sign_in">Belépés</string>
+    <string name="sign_up">Fiók létrehozása</string>
+    <string name="have_account">Már van fiókom</string>
+    <string name="no_account">Még nincs fiókom</string>
+    <string name="rooms">Szobák</string>
+    <string name="members_online">Online</string>
+    <string name="logout">Kilépés</string>
+    <string name="join_voice">Csatlakozás hanggal</string>
+    <string name="leave">Kilépés</string>
+    <string name="send">Küldés</string>
+    <string name="message_hint">Üzenet</string>
+    <string name="back">Vissza</string>
+    <string name="mic_on">Mikrofon be</string>
+    <string name="mic_off">Némítva</string>
+    <string name="speaker_on">Hangszóró</string>
+    <string name="speaker_off">Fülhallgató</string>
+    <string name="in_voice">Hangban: %1$s</string>
+    <string name="room_password">Szobajelszó</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Mégse</string>
+    <string name="no_messages">Még nincs üzenet.</string>
+    <string name="connecting">Csatlakozás…</string>
+    <string name="reconnecting">Újracsatlakozás…</string>
+    <string name="restricted">Magasabb rangnak fenntartva</string>
+    <string name="license_locked">A szerver zárolt: a licenc nem aktív.</string>
+</resources>

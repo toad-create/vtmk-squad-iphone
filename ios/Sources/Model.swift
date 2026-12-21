@@ -1,0 +1,278 @@
+import Foundation
+import SwiftUI
+import LiveKit
+
+@MainActor
+final class Model: ObservableObject {
+    @Published var loggedIn = false
+    @Published var busy = false
+    @Published var error: String?
+    @Published var online = true
+
+    @Published var serverName = ""
+    @Published var me: Me?
+    @Published var rooms: [RoomInfo] = []
+    @Published var members: [Member] = []
+
+    @Published var chatRoom: Int?
+    @Published var messages: [Int: [Msg]] = [:]
+    @Published var unread: [Int: Int] = [:]
+
+    @Published var voiceRoom: Int?
+    @Published var micMuted = false
+    @Published var speakerOn = true
+    @Published var speaking: Set<Int> = []
+    @Published var passwordFor: RoomInfo?
+
+    private var wsTask: URLSessionWebSocketTask?
+    private var generation = 0
+    private var lk: Room?
+    private var speakTask: Task<Void, Never>?
+
+    private let defaults = UserDefaults.standard
+    var savedServer: String { defaults.string(forKey: "server") ?? "" }
+    var savedLogin: String { defaults.string(forKey: "login") ?? "" }
+
+    init() {
+        if let token = defaults.string(forKey: "token"), !token.isEmpty, !savedServer.isEmpty {
+            Api.base = savedServer
+            Api.token = token
+            loggedIn = true
+            connectWs()
+        }
+    }
+
+    // MARK: belépés
+
+    func signIn(server: String, login: String, password: String) async {
+        await authenticate(server: server, path: "/api/login", body: ["login": login.trimmingCharacters(in: .whitespaces), "password": password], login: login)
+    }
+
+    func signUp(server: String, name: String, email: String, password: String) async {
+        await authenticate(server: server, path: "/api/register", body: ["name": name.trimmingCharacters(in: .whitespaces), "email": email.trimmingCharacters(in: .whitespaces), "password": password], login: email)
+    }
+
+    private func authenticate(server: String, path: String, body: [String: Any], login: String) async {
+        let base = Api.normalize(server)
+        if base.isEmpty { error = "Server address"; return }
+        busy = true; error = nil
+        defer { busy = false }
+        do {
+            Api.base = base; Api.token = ""
+            let data = try await Api.call("POST", path, body: body, auth: false)
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            guard let token = obj?["token"] as? String else { error = "Invalid answer"; return }
+            Api.token = token
+            defaults.set(base, forKey: "server"); defaults.set(token, forKey: "token"); defaults.set(login, forKey: "login")
+            loggedIn = true
+            connectWs()
+        } catch let e as ApiError {
+            error = e.status == 402 ? "This server is locked: the licence is not active." : e.message
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func logout() {
+        Task { await leaveVoice() }
+        generation += 1
+        wsTask?.cancel(with: .goingAway, reason: nil); wsTask = nil
+        defaults.removeObject(forKey: "token"); Api.token = ""
+        rooms = []; members = []; me = nil; chatRoom = nil; messages = [:]; unread = [:]
+        loggedIn = false
+    }
+
+    // MARK: élő kapcsolat
+
+    private func connectWs() {
+        generation += 1
+        let gen = generation
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        var wsBase = Api.base
+        if wsBase.hasPrefix("http") { wsBase = "ws" + wsBase.dropFirst(4) }
+        var comps = URLComponents(string: wsBase + "/ws")
+        comps?.queryItems = [URLQueryItem(name: "token", value: Api.token)]
+        guard let url = comps?.url else { return }
+        let task = URLSession.shared.webSocketTask(with: url)
+        wsTask = task
+        task.resume()
+        Task { await receiveLoop(task, gen) }
+    }
+
+    private func receiveLoop(_ task: URLSessionWebSocketTask, _ gen: Int) async {
+        while gen == generation {
+            do {
+                let msg = try await task.receive()
+                if gen != generation { return }
+                switch msg {
+                case .string(let text): handle(text)
+                case .data(let data): if let t = String(data: data, encoding: .utf8) { handle(t) }
+                @unknown default: break
+                }
+            } catch {
+                if gen != generation { return }
+                online = false
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if gen == generation && loggedIn { connectWs() }
+                return
+            }
+        }
+    }
+
+    private func applyState(_ s: [String: Any]) {
+        if let srv = s["server"] as? [String: Any], let n = srv["name"] as? String { serverName = n }
+        if let m = decodeJSON(Me.self, from: s["me"]) { me = m }
+        if let arr = s["rooms"] as? [Any] { rooms = arr.compactMap { decodeJSON(RoomInfo.self, from: $0) } }
+        if let arr = s["members"] as? [Any] { members = arr.compactMap { decodeJSON(Member.self, from: $0) } }
+    }
+
+    private func handle(_ text: String) {
+        guard let data = text.data(using: .utf8),
+              let ev = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let type = ev["type"] as? String else { return }
+        switch type {
+        case "hello":
+            online = true
+            if let st = ev["state"] as? [String: Any] { applyState(st) }
+            if let c = chatRoom { loadMessages(c) }
+            sendState()
+        case "presence":
+            if let m = decodeJSON(Member.self, from: ev["member"]) {
+                if let i = members.firstIndex(where: { $0.id == m.id }) { members[i] = m } else { members.append(m) }
+            }
+        case "member_removed":
+            if let id = ev["id"] as? Int { members.removeAll { $0.id == id } }
+        case "room":
+            if let r = decodeJSON(RoomInfo.self, from: ev["room"]) {
+                if let i = rooms.firstIndex(where: { $0.id == r.id }) { rooms[i] = r } else { rooms.append(r) }
+            }
+        case "room_deleted":
+            if let id = ev["id"] as? Int { rooms.removeAll { $0.id == id }; if chatRoom == id { chatRoom = nil } }
+        case "server":
+            if let srv = ev["server"] as? [String: Any], let n = srv["name"] as? String { serverName = n }
+        case "message":
+            if let m = decodeJSON(Msg.self, from: ev["message"]), let room = m.roomId {
+                if var list = messages[room], !list.contains(where: { $0.id == m.id }) { list.append(m); messages[room] = list }
+                if chatRoom != room && m.userId != me?.id { unread[room, default: 0] += 1 }
+            }
+        case "message_deleted":
+            if let id = ev["id"] as? Int, let room = ev["room_id"] as? Int { messages[room]?.removeAll { $0.id == id } }
+        case "kicked":
+            Task { await leaveVoice() }
+        case "moved":
+            if let id = ev["room_id"] as? Int, let r = rooms.first(where: { $0.id == id }) { Task { await joinVoice(r, password: nil) } }
+        case "banned":
+            logout()
+        default: break
+        }
+    }
+
+    private func sendState() {
+        let body: [String: Any] = ["type": "state", "mic_muted": micMuted, "sound_muted": false]
+        if let data = try? JSONSerialization.data(withJSONObject: body), let s = String(data: data, encoding: .utf8) {
+            wsTask?.send(.string(s)) { _ in }
+        }
+    }
+
+    // MARK: chat
+
+    func openRoom(_ id: Int) {
+        chatRoom = id
+        unread[id] = nil
+        loadMessages(id)
+    }
+
+    func loadMessages(_ room: Int) {
+        Task {
+            do {
+                let data = try await Api.call("GET", "/api/rooms/\(room)/messages?limit=80")
+                if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let arr = obj["messages"] as? [Any] {
+                    messages[room] = arr.compactMap { decodeJSON(Msg.self, from: $0) }
+                }
+            } catch let e as ApiError { error = e.message } catch { }
+        }
+    }
+
+    func send(_ text: String) {
+        guard let room = chatRoom else { return }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return }
+        Task {
+            do { try await Api.call("POST", "/api/rooms/\(room)/messages", body: ["text": t]) }
+            catch let e as ApiError { error = e.message } catch { }
+        }
+    }
+
+    // MARK: hang
+
+    func joinVoice(_ room: RoomInfo, password: String?) async {
+        do {
+            var body: [String: Any] = [:]
+            if let p = password, !p.isEmpty { body["password"] = p }
+            let data = try await Api.call("POST", "/api/rooms/\(room.id)/join", body: body)
+            guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let url = j["url"] as? String, let token = j["token"] as? String else { return }
+            await disconnectLK()
+            let r = Room()
+            try await r.connect(url: url, token: token)
+            lk = r
+            voiceRoom = room.id
+            passwordFor = nil
+            try? await r.localParticipant.setMicrophone(enabled: !micMuted)
+            applySpeaker()
+            startSpeakPoll()
+            sendState()
+        } catch let e as ApiError {
+            if e.code == "room_locked" { passwordFor = room } else { error = e.message }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func leaveVoice() async {
+        if voiceRoom == nil && lk == nil { return }
+        voiceRoom = nil
+        speaking = []
+        speakTask?.cancel()
+        await disconnectLK()
+        do { try await Api.call("POST", "/api/voice/leave") } catch { }
+    }
+
+    private func disconnectLK() async {
+        if let r = lk { lk = nil; await r.disconnect() }
+    }
+
+    func toggleMic() {
+        micMuted.toggle()
+        let on = !micMuted
+        if let r = lk { Task { try? await r.localParticipant.setMicrophone(enabled: on) } }
+        sendState()
+    }
+
+    func toggleSpeaker() {
+        speakerOn.toggle()
+        applySpeaker()
+    }
+
+    private func applySpeaker() {
+        AudioManager.shared.isSpeakerOutputPreferred = speakerOn
+    }
+
+    private func startSpeakPoll() {
+        speakTask?.cancel()
+        speakTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self = self else { return }
+                if let r = self.lk {
+                    var out = Set<Int>()
+                    for p in r.remoteParticipants.values where p.isSpeaking {
+                        if let s = p.identity?.stringValue, s.hasPrefix("u"), let id = Int(s.dropFirst()) { out.insert(id) }
+                    }
+                    if r.localParticipant.isSpeaking, let my = self.me?.id { out.insert(my) }
+                    self.speaking = out
+                }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+        }
+    }
+}

@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">VTMK SQUAD</string>
+    <string name="server">Server address</string>
+    <string name="server_hint">e.g. https://squad.example.com</string>
+    <string name="login_name">E-mail or username</string>
+    <string name="email">E-mail</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="sign_in">Sign in</string>
+    <string name="sign_up">Create account</string>
+    <string name="have_account">I already have an account</string>
+    <string name="no_account">I need an account</string>
+    <string name="rooms">Rooms</string>
+    <string name="members_online">Online</string>
+    <string name="logout">Sign out</string>
+    <string name="join_voice">Join voice</string>
+    <string name="leave">Leave</string>
+    <string name="send">Send</string>
+    <string name="message_hint">Message</string>
+    <string name="back">Back</string>
+    <string name="mic_on">Mic on</string>
+    <string name="mic_off">Muted</string>
+    <string name="speaker_on">Speaker</string>
+    <string name="speaker_off">Earpiece</string>
+    <string name="in_voice">In voice: %1$s</string>
+    <string name="room_password">Room password</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="no_messages">No messages yet.</string>
+    <string name="connecting">Connecting…</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="restricted">Reserved for a higher rank</string>
+    <string name="license_locked">This server is locked: the licence is not active.</string>
+</resources>

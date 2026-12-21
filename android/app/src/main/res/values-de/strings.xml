@@ -1,0 +1,33 @@
+<resources>
+    <string name="server">Serveradresse</string>
+    <string name="server_hint">z. B. https://squad.beispiel.de</string>
+    <string name="login_name">E-Mail oder Benutzername</string>
+    <string name="email">E-Mail</string>
+    <string name="username">Benutzername</string>
+    <string name="password">Passwort</string>
+    <string name="sign_in">Anmelden</string>
+    <string name="sign_up">Konto erstellen</string>
+    <string name="have_account">Ich habe schon ein Konto</string>
+    <string name="no_account">Ich brauche ein Konto</string>
+    <string name="rooms">Räume</string>
+    <string name="members_online">Online</string>
+    <string name="logout">Abmelden</string>
+    <string name="join_voice">Per Sprache beitreten</string>
+    <string name="leave">Verlassen</string>
+    <string name="send">Senden</string>
+    <string name="message_hint">Nachricht</string>
+    <string name="back">Zurück</string>
+    <string name="mic_on">Mikrofon an</string>
+    <string name="mic_off">Stumm</string>
+    <string name="speaker_on">Lautsprecher</string>
+    <string name="speaker_off">Hörer</string>
+    <string name="in_voice">In Sprache: %1$s</string>
+    <string name="room_password">Raumpasswort</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="no_messages">Noch keine Nachrichten.</string>
+    <string name="connecting">Verbinde…</string>
+    <string name="reconnecting">Verbinde neu…</string>
+    <string name="restricted">Für einen höheren Rang reserviert</string>
+    <string name="license_locked">Dieser Server ist gesperrt: Die Lizenz ist nicht aktiv.</string>
+</resources>
