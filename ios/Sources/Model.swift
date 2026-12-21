@@ -49,6 +49,11 @@ final class Model: ObservableObject {
     }
     private var autoJoinDone = false
     private var voicePassword: String?
+    private var lastVoiceRoom: Int? {
+        get { defaults.object(forKey: "lastVoice") as? Int }
+        set { if let v = newValue { defaults.set(v, forKey: "lastVoice") } else { defaults.removeObject(forKey: "lastVoice") } }
+    }
+    private var pingTask: Task<Void, Never>?
     private var rejoining = false
 
     private var wsTask: URLSessionWebSocketTask?
@@ -138,6 +143,14 @@ final class Model: ObservableObject {
         wsTask = task
         task.resume()
         Task { await receiveLoop(task, gen) }
+        pingTask?.cancel()
+        pingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard let self = self, gen == self.generation else { return }
+                self.wsTask?.sendPing { _ in }
+            }
+        }
     }
 
     private func receiveLoop(_ task: URLSessionWebSocketTask, _ gen: Int) async {
@@ -170,9 +183,14 @@ final class Model: ObservableObject {
 
     /// Belépés után egyszer automatikusan az első szabad (jelszó nélküli, nem rangzáras) szobához csatlakozik.
     private func autoJoinFirstRoom() {
-        guard autoJoin, !autoJoinDone, voiceRoom == nil, !rooms.isEmpty, me != nil else { return }
+        guard (autoJoin || lastVoiceRoom != nil), !autoJoinDone, voiceRoom == nil, !rooms.isEmpty, me != nil else { return }
         let myPos = me?.position ?? 0
         let all = me?.perms?.contains("manage_rooms") == true
+        if let last = lastVoiceRoom, let info = rooms.first(where: { $0.id == last }) {
+            autoJoinDone = true
+            Task { await joinVoice(info, password: nil) }
+            return
+        }
         guard let first = treeOrder(rooms).map({ $0.room }).first(where: { ($0.hasPassword ?? false) == false && (all || ($0.minPosition ?? 0) <= myPos) }) else { return }
         autoJoinDone = true
         Task { await joinVoice(first, password: nil) }
@@ -272,6 +290,7 @@ final class Model: ObservableObject {
             lk = r
             voiceRoom = room.id
             voicePassword = password
+            lastVoiceRoom = room.id
             passwordFor = nil
             try? await r.localParticipant.setMicrophone(enabled: !micMuted)
             applySpeaker()
@@ -285,6 +304,7 @@ final class Model: ObservableObject {
     }
 
     func leaveVoice() async {
+        lastVoiceRoom = nil
         if voiceRoom == nil && lk == nil { return }
         voiceRoom = nil
         cameraOn = false

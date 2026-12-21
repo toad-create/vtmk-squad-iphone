@@ -100,8 +100,12 @@ struct MainView: View {
             .padding(.horizontal, 16).padding(.vertical, 10).background(Color.black.opacity(0.35))
             .sheet(isPresented: $showSettings) { SettingsView() }
             if let c = model.chatRoom { ChatView(roomId: c) } else { RoomListView() }
-            if !model.videos.isEmpty { VideoStrip().frame(height: 160).layoutPriority(2) }
-            if model.voiceRoom != nil { VoiceBar() }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if !model.videos.isEmpty { VideoStrip().frame(height: 160) }
+                if model.voiceRoom != nil { VoiceBar() }
+            }
         }
         .sheet(item: $model.passwordFor) { room in PasswordSheet(room: room) }
     }
