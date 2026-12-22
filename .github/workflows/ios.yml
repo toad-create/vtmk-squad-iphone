@@ -31,7 +31,7 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 && rc=0 || rc=$?
           tail -n 5 build.log
-          echo "===== HIBAK ====="; grep -E "error:" build.log | sort -u | head -n 30
+          echo "===== HIBAK ====="; grep -E "error:" build.log | sort -u | head -n 30 || true
           exit $rc
       - name: IPA
         run: |
