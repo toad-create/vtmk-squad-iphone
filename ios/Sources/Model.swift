@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import LiveKit
 import CoreMedia
+import UIKit
 import CoreVideo
 
 @MainActor
@@ -20,7 +21,7 @@ final class Model: ObservableObject {
     @Published var messages: [Int: [Msg]] = [:]
     @Published var unread: [Int: Int] = [:]
 
-    @Published var voiceRoom: Int?
+    @Published var voiceRoom: Int? { didSet { UIApplication.shared.isIdleTimerDisabled = (voiceRoom != nil) } }
     @Published var micMuted = false
     @Published var speakerOn = true
     @Published var speaking: Set<Int> = []
