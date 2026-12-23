@@ -30,6 +30,7 @@ final class Model: ObservableObject {
     @Published var screenOn = false
     @Published var showScreenPicker = false
     private var screenReceiver: ScreenReceiver?
+    private var screenStarting = false
     private var screenTrack: LocalVideoTrack?
     private var screenPub: LocalTrackPublication?
     @Published var videos: [VideoTile] = []
@@ -368,21 +369,34 @@ final class Model: ObservableObject {
         showScreenPicker = false
         screenOn = false
         let pub = screenPub, r = lk
-        screenTrack = nil; screenPub = nil
+        screenTrack = nil; screenPub = nil; screenStarting = false
         if let pub = pub, let r = r { Task { try? await r.localParticipant.unpublish(publication: pub) } }
     }
 
     private func pushScreenFrame(_ pixels: CVPixelBuffer) {
         guard screenOn, let r = lk else { return }
-        if screenTrack == nil {
-            let t = LocalVideoTrack.createBufferTrack()
-            screenTrack = t
+        // Először közzétesszük a képernyő-sávot, és csak utána küldünk bele képkockákat.
+        guard let t = screenTrack else {
+            if screenStarting { return }
+            screenStarting = true
+            let track = LocalVideoTrack.createBufferTrack()
             Task { [weak self] in
-                let pub = try? await r.localParticipant.publish(videoTrack: t)
-                self?.screenPub = pub
+                do {
+                    let pub = try await r.localParticipant.publish(videoTrack: track)
+                    guard let self = self else { return }
+                    self.screenStarting = false
+                    if self.screenOn { self.screenPub = pub; self.screenTrack = track }
+                    else { try? await r.localParticipant.unpublish(publication: pub) }
+                } catch {
+                    guard let self = self else { return }
+                    self.screenStarting = false
+                    self.error = "A képernyő megosztása nem indult el: \(error.localizedDescription)"
+                    self.stopScreen()
+                }
             }
+            return
         }
-        if let cap = screenTrack?.capturer as? BufferCapturer, let sample = ScreenReceiver.sampleBuffer(from: pixels) { cap.capture(sample) }
+        if let cap = t.capturer as? BufferCapturer, let sample = ScreenReceiver.sampleBuffer(from: pixels) { cap.capture(sample) }
     }
 
     private func refreshVideos(_ r: Room) {
