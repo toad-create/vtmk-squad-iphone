@@ -17,12 +17,13 @@ targets:
       - package: LiveKit
       - target: BroadcastExtension
         embed: true
+      - target: BroadcastSetup
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: hu.vtmk.squad
         PRODUCT_NAME: VTMK Squad
-        CODE_SIGN_ENTITLEMENTS: entitlements/App.entitlements
-        MARKETING_VERSION: "0.3.0"
+        MARKETING_VERSION: "0.4.0"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -34,10 +35,8 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: VTMK SQUAD
-        CFBundleShortVersionString: "0.3.0"
+        CFBundleShortVersionString: "0.4.0"
         NSMicrophoneUsageDescription: A hanghíváshoz és a beszélgetéshez szükséges a mikrofon. / The microphone is needed for voice chat.
-        RTCAppGroupIdentifier: group.hu.vtmk.squad
-        RTCScreenSharingExtension: hu.vtmk.squad.broadcast
         NSCameraUsageDescription: A kamera megosztásához szükséges a kamera. / The camera is needed to share video.
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
@@ -50,16 +49,28 @@ targets:
     platform: iOS
     sources:
       - BroadcastExtension
-    dependencies:
-      - package: LiveKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: hu.vtmk.squad.broadcast
         PRODUCT_NAME: BroadcastExtension
-        CODE_SIGN_ENTITLEMENTS: entitlements/Broadcast.entitlements
         SWIFT_VERSION: "5.0"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGN_IDENTITY: ""
         INFOPLIST_FILE: BroadcastExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        SKIP_INSTALL: "YES"
+  BroadcastSetup:
+    type: app-extension
+    platform: iOS
+    sources:
+      - BroadcastSetup
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: hu.vtmk.squad.broadcast.setup
+        PRODUCT_NAME: BroadcastSetup
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        INFOPLIST_FILE: BroadcastSetup/Info.plist
         GENERATE_INFOPLIST_FILE: "NO"
         SKIP_INSTALL: "YES"
