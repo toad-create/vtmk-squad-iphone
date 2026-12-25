@@ -30,7 +30,6 @@ final class Model: ObservableObject {
     @Published var screenOn = false
     @Published var showScreenPicker = false
     private var screenReceiver: ScreenReceiver?
-    private var screenStarting = false
     private var screenTrack: LocalVideoTrack?
     private var screenPub: LocalTrackPublication?
     @Published var videos: [VideoTile] = []
@@ -43,6 +42,10 @@ final class Model: ObservableObject {
     }
 
     // Beállítások (UserDefaults): a hangbeállítások a következő csatlakozáskor lépnek életbe.
+    /// "auto" (a rendszer nyelve), "hu", "en" vagy "de".
+    @Published var lang: String = UserDefaults.standard.string(forKey: "lang") ?? "auto" {
+        didSet { UserDefaults.standard.set(lang, forKey: "lang") }
+    }
     @Published var autoJoin: Bool = UserDefaults.standard.object(forKey: "autoJoin") as? Bool ?? true {
         didSet { UserDefaults.standard.set(autoJoin, forKey: "autoJoin") }
     }
@@ -70,7 +73,7 @@ final class Model: ObservableObject {
     private var speakTask: Task<Void, Never>?
 
     private let defaults = UserDefaults.standard
-        var savedServer: String { "https://szerver.vtmk.hu" }
+    var savedServer: String { defaults.string(forKey: "server") ?? "" }
     var savedLogin: String { defaults.string(forKey: "login") ?? "" }
 
     init() {
@@ -369,34 +372,31 @@ final class Model: ObservableObject {
         showScreenPicker = false
         screenOn = false
         let pub = screenPub, r = lk
-        screenTrack = nil; screenPub = nil; screenStarting = false
+        screenTrack = nil; screenPub = nil
         if let pub = pub, let r = r { Task { try? await r.localParticipant.unpublish(publication: pub) } }
     }
 
     private func pushScreenFrame(_ pixels: CVPixelBuffer) {
         guard screenOn, let r = lk else { return }
-        // Először közzétesszük a képernyő-sávot, és csak utána küldünk bele képkockákat.
-        guard let t = screenTrack else {
-            if screenStarting { return }
-            screenStarting = true
+        // A LiveKit a közzétételkor az első képkockából tudja meg a kép méretét, ezért a képkockákat
+        // a közzététel közben is folyamatosan küldjük a sávba.
+        if screenTrack == nil {
             let track = LocalVideoTrack.createBufferTrack()
+            screenTrack = track
             Task { [weak self] in
                 do {
                     let pub = try await r.localParticipant.publish(videoTrack: track)
                     guard let self = self else { return }
-                    self.screenStarting = false
-                    if self.screenOn { self.screenPub = pub; self.screenTrack = track }
+                    if self.screenOn && self.screenTrack === track { self.screenPub = pub }
                     else { try? await r.localParticipant.unpublish(publication: pub) }
                 } catch {
-                    guard let self = self else { return }
-                    self.screenStarting = false
+                    guard let self = self, self.screenTrack === track else { return }
                     self.error = "A képernyő megosztása nem indult el: \(error.localizedDescription)"
                     self.stopScreen()
                 }
             }
-            return
         }
-        if let cap = t.capturer as? BufferCapturer, let sample = ScreenReceiver.sampleBuffer(from: pixels) { cap.capture(sample) }
+        if let cap = screenTrack?.capturer as? BufferCapturer, let sample = ScreenReceiver.sampleBuffer(from: pixels) { cap.capture(sample) }
     }
 
     private func refreshVideos(_ r: Room) {
