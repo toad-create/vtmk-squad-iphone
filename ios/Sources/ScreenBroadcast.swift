@@ -64,19 +64,21 @@ final class ScreenReceiver {
         }
     }
 
-    private func parse() {
+        private func parse() {
         if !greeted {
             guard buffer.count >= 8 else { return }
             guard String(data: buffer.prefix(8), encoding: .utf8) == "VTMKSCR1" else { connection?.cancel(); connection = nil; return }
-            buffer.removeFirst(8); greeted = true
+            buffer = buffer.subdata(in: (buffer.startIndex + 8)..<buffer.endIndex)
+            greeted = true
             DispatchQueue.main.async { self.onConnected?() }
         }
         while buffer.count >= 4 {
             let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
             guard length > 0, length <= 1_500_000 else { connection?.cancel(); connection = nil; return }
             guard buffer.count >= 4 + length else { return }
-            let jpeg = buffer.subdata(in: 4..<(4 + length))
-            buffer.removeFirst(4 + length)
+            let start = buffer.startIndex
+            let jpeg = buffer.subdata(in: (start + 4)..<(start + 4 + length))
+            buffer = buffer.subdata(in: (start + 4 + length)..<buffer.endIndex)
             if let pixels = Self.pixelBuffer(fromJPEG: jpeg) { DispatchQueue.main.async { self.onFrame?(pixels) } }
         }
     }
