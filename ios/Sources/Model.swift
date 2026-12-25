@@ -70,7 +70,7 @@ final class Model: ObservableObject {
     private var speakTask: Task<Void, Never>?
 
     private let defaults = UserDefaults.standard
-                   field(L("Szerver címe", "Server address", "Serveradresse"), text: $server, secure: false, keyboard: .URL)
+        var savedServer: String { "https://szerver.vtmk.hu" }
     var savedLogin: String { defaults.string(forKey: "login") ?? "" }
 
     init() {
