@@ -1,4 +1,4 @@
-name: VTMK Squad
+name: VTMKSquad
 options:
   bundleIdPrefix: hu.vtmk
   deploymentTarget:
@@ -34,7 +34,7 @@ targets:
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: VTMK SQUAD
+        CFBundleDisplayName: VTMKSQUAD
         CFBundleShortVersionString: "0.4.0"
         NSMicrophoneUsageDescription: A hanghíváshoz és a beszélgetéshez szükséges a mikrofon. / The microphone is needed for voice chat.
         NSCameraUsageDescription: A kamera megosztásához szükséges a kamera. / The camera is needed to share video.
