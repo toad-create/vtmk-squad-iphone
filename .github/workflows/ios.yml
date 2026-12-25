@@ -36,7 +36,16 @@ jobs:
       - name: IPA
         run: |
           mkdir -p out/Payload
-          cp -R ios/build/Build/Products/Release-iphoneos/VTMKSquad.app out/Payload/
+          DIR=ios/build/Build/Products/Release-iphoneos
+          ls -la "$DIR" || true
+          APP=$(find "$DIR" -maxdepth 1 -name '*.app' | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "Nincs .app a $DIR mappaban"
+            find ios/build -name '*.app' -type d
+            exit 1
+          fi
+          echo "Talalt app: $APP"
+          cp -R "$APP" out/Payload/
           (cd out && zip -qr VTMK-SQUAD-iPhone.ipa Payload && rm -rf Payload)
       - uses: actions/upload-artifact@v4
         with:
