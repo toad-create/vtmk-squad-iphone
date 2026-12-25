@@ -45,7 +45,6 @@ struct LoginView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("VTMK SQUAD").font(.system(size: 32, weight: .heavy)).foregroundColor(accent).padding(.top, 60)
-                field(L("Szerver címe", "Server address", "Serveradresse"), text: $server, secure: false, keyboard: .URL)
                 if registering {
                     field(L("Felhasználónév", "Username", "Benutzername"), text: $name, secure: false, keyboard: .default)
                     field(L("E-mail", "E-mail", "E-Mail"), text: $login, secure: false, keyboard: .emailAddress)
