@@ -1,5 +1,7 @@
 import SwiftUI
 import AVFoundation
+import AVKit
+import WebKit
 import LiveKit
 
 private let bg = Color(red: 0.043, green: 0.059, blue: 0.11)
@@ -11,7 +13,8 @@ private let good = Color(red: 0.07, green: 0.72, blue: 0.42)
 
 /// Egyszerű, három nyelvű feliratok (a rendszer nyelve szerint).
 func L(_ hu: String, _ en: String, _ de: String) -> String {
-    let code = Locale.preferredLanguages.first?.prefix(2) ?? "en"
+    let chosen = UserDefaults.standard.string(forKey: "lang") ?? "auto"
+    let code: Substring = chosen == "auto" ? (Locale.preferredLanguages.first?.prefix(2) ?? "en") : Substring(chosen)
     switch code {
     case "hu": return hu
     case "de": return de
@@ -27,6 +30,7 @@ struct RootView: View {
             bg.ignoresSafeArea()
             if model.loggedIn { MainView() } else { LoginView() }
         }
+        .id(model.lang)
         .alert(isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Alert(title: Text("VTMK SQUAD"), message: Text(model.error ?? ""), dismissButton: .default(Text("OK")))
         }
@@ -45,6 +49,7 @@ struct LoginView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("VTMK SQUAD").font(.system(size: 32, weight: .heavy)).foregroundColor(accent).padding(.top, 60)
+                field(L("Szerver címe", "Server address", "Serveradresse"), text: $server, secure: false, keyboard: .URL)
                 if registering {
                     field(L("Felhasználónév", "Username", "Benutzername"), text: $name, secure: false, keyboard: .default)
                     field(L("E-mail", "E-mail", "E-Mail"), text: $login, secure: false, keyboard: .emailAddress)
@@ -198,8 +203,91 @@ struct ChatView: View {
     }
 }
 
+/// Egy lejátszandó videó: beágyazott weboldal (YouTube/Vimeo) vagy feltöltött videófájl.
+struct VideoItem: Identifiable {
+    enum Kind { case embed(String), file(URL) }
+    let id = UUID()
+    let kind: Kind
+
+    /// YouTube és Vimeo hivatkozásokból beágyazható lejátszó (az eredeti oldalra nem kell elnavigálni).
+    static func parse(_ url: URL) -> VideoItem? {
+        guard let host = url.host?.lowercased() else { return nil }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        var embed: String?
+        if host.hasSuffix("youtube.com") || host.hasSuffix("youtube-nocookie.com") {
+            if parts.first == "watch", let v = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "v" })?.value {
+                embed = "https://www.youtube.com/embed/\(v)"
+            } else if parts.count >= 2, ["shorts", "embed", "live", "v"].contains(parts[0]) {
+                embed = "https://www.youtube.com/embed/\(parts[1])"
+            }
+        } else if host == "youtu.be", let id = parts.first {
+            embed = "https://www.youtube.com/embed/\(id)"
+        } else if host.hasSuffix("vimeo.com"), let id = parts.last, id.allSatisfy({ $0.isNumber }) {
+            embed = "https://player.vimeo.com/video/\(id)"
+        }
+        guard let e = embed else { return nil }
+        let html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='margin:0;background:#000'><iframe src='\(e)?autoplay=1&playsinline=1' style='position:absolute;inset:0;width:100%;height:100%;border:0' allow='autoplay; fullscreen; picture-in-picture' allowfullscreen></iframe></body></html>"
+        return VideoItem(kind: .embed(html))
+    }
+}
+
+struct EmbedWebView: UIViewRepresentable {
+    let html: String
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.allowsInlineMediaPlayback = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        let v = WKWebView(frame: .zero, configuration: cfg)
+        v.isOpaque = false; v.backgroundColor = .black; v.scrollView.isScrollEnabled = false
+        // A baseURL adja a lejátszónak a hivatkozó (Referer) oldalt, enélkül a YouTube hibát ad.
+        v.loadHTMLString(html, baseURL: URL(string: "https://vtmk.hu"))
+        return v
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+struct FilePlayer: View {
+    let url: URL
+    @State private var player: AVPlayer?
+    var body: some View {
+        Group { if let p = player { VideoPlayer(player: p) } else { Color.black } }
+            .onAppear { let p = AVPlayer(url: url); player = p; p.play() }
+            .onDisappear { player?.pause() }
+    }
+}
+
+struct VideoSheet: View {
+    let item: VideoItem
+    @Environment(\.presentationMode) private var presentation
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            switch item.kind {
+            case .embed(let html): EmbedWebView(html: html).ignoresSafeArea(edges: .bottom).padding(.top, 44)
+            case .file(let url): FilePlayer(url: url).padding(.top, 44)
+            }
+            Button(L("Kész", "Done", "Fertig")) { presentation.wrappedValue.dismiss() }
+                .padding(12).foregroundColor(.white)
+        }
+    }
+}
+
+/// A szövegben lévő hivatkozásokat kattinthatóvá teszi.
+func linkified(_ text: String) -> AttributedString {
+    var attr = AttributedString(text)
+    guard let det = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return attr }
+    for match in det.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)) {
+        guard let url = match.url, let r = Range(match.range, in: attr) else { continue }
+        attr[r].link = url
+        attr[r].foregroundColor = brand
+        attr[r].underlineStyle = .single
+    }
+    return attr
+}
+
 struct MessageRow: View {
     let m: Msg
+    @State private var video: VideoItem?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -207,16 +295,28 @@ struct MessageRow: View {
                 Text(m.userName).bold().foregroundColor(accent)
                 Text(Self.time(m.createdAt)).font(.caption).foregroundColor(muted)
             }
-            if !m.text.isEmpty { Text(m.text) }
-            if let f = m.file {
-                if (f.mime ?? "").hasPrefix("image/"), let url = Api.fileURL(f.id) {
+            if !m.text.isEmpty {
+                Text(linkified(m.text))
+                    .environment(\.openURL, OpenURLAction { url in
+                        if let v = VideoItem.parse(url) { video = v; return .handled }
+                        return .systemAction
+                    })
+            }
+            if let f = m.file, let url = Api.fileURL(f.id) {
+                let mime = f.mime ?? ""
+                if mime.hasPrefix("image/") {
                     AsyncImage(url: url) { img in img.resizable().scaledToFit() } placeholder: { ProgressView() }
                         .frame(maxHeight: 220)
+                } else if mime.hasPrefix("video/") {
+                    Button { video = VideoItem(kind: .file(url)) } label: {
+                        Text("▶ " + (f.name ?? L("Videó", "Video", "Video"))).foregroundColor(brand)
+                    }
                 } else {
-                    Text("📎 " + (f.name ?? "")).foregroundColor(brand)
+                    Link("📎 " + (f.name ?? ""), destination: url).foregroundColor(brand)
                 }
             }
         }
+        .sheet(item: $video) { VideoSheet(item: $0) }
     }
 
     static func time(_ secs: Int) -> String {
@@ -301,6 +401,14 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             Form {
+                Section(header: Text(L("Nyelv", "Language", "Sprache"))) {
+                    Picker(L("Nyelv", "Language", "Sprache"), selection: $model.lang) {
+                        Text(L("Automatikus (rendszer)", "Automatic (system)", "Automatisch (System)")).tag("auto")
+                        Text("Magyar").tag("hu")
+                        Text("English").tag("en")
+                        Text("Deutsch").tag("de")
+                    }
+                }
                 Section(header: Text(L("Csatlakozás", "Joining", "Beitreten"))) {
                     Toggle(L("Belépéskor automatikus csatlakozás az első szobához", "Join the first room automatically", "Beim Start automatisch dem ersten Raum beitreten"), isOn: $model.autoJoin)
                 }
