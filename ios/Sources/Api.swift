@@ -8,20 +8,8 @@ struct ApiError: LocalizedError {
 }
 
 enum Api {
-    static var base = ""
+    static let base = "https://szerver.vtmk.hu"
     static var token = ""
-
-    /// A beírt címből teljes URL: séma nélkül IP-címnél http, egyébként https.
-    static func normalize(_ input: String) -> String {
-        var s = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        while s.hasSuffix("/") { s.removeLast() }
-        if s.isEmpty { return s }
-        if !s.contains("://") {
-            let isIp = s.range(of: #"^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/.*)?$"#, options: .regularExpression) != nil
-            s = (isIp ? "http://" : "https://") + s
-        }
-        return s
-    }
 
     @discardableResult
     static func call(_ method: String, _ path: String, body: [String: Any]? = nil, auth: Bool = true) async throws -> Data {

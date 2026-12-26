@@ -39,25 +39,15 @@ struct RootView: View {
 
 struct LoginView: View {
     @EnvironmentObject var model: Model
-    @State private var server = ""
     @State private var login = ""
     @State private var name = ""
     @State private var password = ""
     @State private var registering = false
-    @State private var showServer = false
-    private static let defaultServer = "https://szerver.vtmk.hu"
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("VTMK SQUAD").font(.system(size: 32, weight: .heavy)).foregroundColor(accent).padding(.top, 60)
-                // Az alapértelmezett szerver el van rejtve; csak kérésre vagy más szerver esetén látszik a mező.
-                if showServer {
-                    field(L("Szerver címe", "Server address", "Serveradresse"), text: $server, secure: false, keyboard: .URL)
-                } else {
-                    Button(L("Szerver módosítása", "Change server", "Server ändern")) { showServer = true }
-                        .font(.footnote).foregroundColor(muted)
-                }
                 if registering {
                     field(L("Felhasználónév", "Username", "Benutzername"), text: $name, secure: false, keyboard: .default)
                     field(L("E-mail", "E-mail", "E-Mail"), text: $login, secure: false, keyboard: .emailAddress)
@@ -73,13 +63,7 @@ struct LoginView: View {
                 if model.busy { Text(L("Csatlakozás…", "Connecting…", "Verbinde…")).foregroundColor(muted) }
             }.padding(24)
         }
-        .onAppear {
-            let saved = model.savedServer.trimmingCharacters(in: .whitespaces)
-            server = saved.isEmpty ? Self.defaultServer : saved
-            // Más szerver van mentve: mutassuk, hogy a felhasználó lássa, hova lép be.
-            showServer = server.trimmingCharacters(in: CharacterSet(charactersIn: "/")) != Self.defaultServer
-            login = model.savedLogin
-        }
+        .onAppear { login = model.savedLogin }
     }
 
     private func field(_ title: String, text: Binding<String>, secure: Bool, keyboard: UIKeyboardType) -> some View {
@@ -93,8 +77,8 @@ struct LoginView: View {
 
     private func submit() {
         Task {
-            if registering { await model.signUp(server: server, name: name, email: login, password: password) }
-            else { await model.signIn(server: server, login: login, password: password) }
+            if registering { await model.signUp(name: name, email: login, password: password) }
+            else { await model.signIn(login: login, password: password) }
         }
     }
 }

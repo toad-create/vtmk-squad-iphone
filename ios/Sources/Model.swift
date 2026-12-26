@@ -78,12 +78,17 @@ final class Model: ObservableObject {
     private var speakTask: Task<Void, Never>?
 
     private let defaults = UserDefaults.standard
-    var savedServer: String { defaults.string(forKey: "server") ?? "" }
     var savedLogin: String { defaults.string(forKey: "login") ?? "" }
 
     init() {
-        if let token = defaults.string(forKey: "token"), !token.isEmpty, !savedServer.isEmpty {
-            Api.base = savedServer
+        // A korábbi verzióban mentett másik szerver munkamenetét ne használjuk a VTMK szerveren.
+        if defaults.string(forKey: "server") != Api.base {
+            defaults.removeObject(forKey: "server")
+            defaults.removeObject(forKey: "token")
+            defaults.removeObject(forKey: "login")
+            defaults.removeObject(forKey: "lastVoice")
+        }
+        if let token = defaults.string(forKey: "token"), !token.isEmpty {
             Api.token = token
             loggedIn = true
             connectWs()
@@ -92,26 +97,26 @@ final class Model: ObservableObject {
 
     // MARK: belépés
 
-    func signIn(server: String, login: String, password: String) async {
-        await authenticate(server: server, path: "/api/login", body: ["login": login.trimmingCharacters(in: .whitespaces), "password": password], login: login)
+    func signIn(login: String, password: String) async {
+        await authenticate(path: "/api/login", body: ["login": login.trimmingCharacters(in: .whitespaces), "password": password], login: login)
     }
 
-    func signUp(server: String, name: String, email: String, password: String) async {
-        await authenticate(server: server, path: "/api/register", body: ["name": name.trimmingCharacters(in: .whitespaces), "email": email.trimmingCharacters(in: .whitespaces), "password": password], login: email)
+    func signUp(name: String, email: String, password: String) async {
+        await authenticate(path: "/api/register", body: ["name": name.trimmingCharacters(in: .whitespaces), "email": email.trimmingCharacters(in: .whitespaces), "password": password], login: email)
     }
 
-    private func authenticate(server: String, path: String, body: [String: Any], login: String) async {
-        let base = Api.normalize(server)
-        if base.isEmpty { error = "Server address"; return }
+    private func authenticate(path: String, body: [String: Any], login: String) async {
         busy = true; error = nil
         defer { busy = false }
         do {
-            Api.base = base; Api.token = ""
+            Api.token = ""
             let data = try await Api.call("POST", path, body: body, auth: false)
             let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             guard let token = obj?["token"] as? String else { error = "Invalid answer"; return }
             Api.token = token
-            defaults.set(base, forKey: "server"); defaults.set(token, forKey: "token"); defaults.set(login, forKey: "login")
+            defaults.set(Api.base, forKey: "server")
+            defaults.set(token, forKey: "token")
+            defaults.set(login, forKey: "login")
             loggedIn = true
             connectWs()
         } catch let e as ApiError {
