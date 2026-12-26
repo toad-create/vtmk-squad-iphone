@@ -2,7 +2,7 @@ name: VTMK SQUAD iPhone
 
 on:
   push:
-    branches: [main, 'codex/ios-camera-audio']
+    branches: ['codex/ios-camera-audio-macos26']
     paths: ['ios/**', '.github/workflows/ios.yml']
     tags: ['ios-v*']
   workflow_dispatch:
@@ -12,12 +12,12 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app
+        run: xcodebuild -version
       - name: Project
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
