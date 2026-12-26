@@ -351,7 +351,10 @@ struct VoiceBar: View {
                 barButton(model.micMuted ? "🔇" : "🎤") { model.toggleMic() }
                 barButton(model.screenOn ? "🟥🖥" : "🖥") { model.toggleScreen() }
                 barButton(model.cameraOn ? "📹" : "📷") { model.toggleCamera() }
+                    .disabled(model.cameraChanging)
+                    .accessibilityLabel(model.cameraOn ? L("Kamera kikapcsolása", "Turn camera off", "Kamera ausschalten") : L("Kamera bekapcsolása", "Turn camera on", "Kamera einschalten"))
                 barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
+                    .accessibilityLabel(model.speakerOn ? L("Kihangosítás kikapcsolása", "Turn speakerphone off", "Freisprechen ausschalten") : L("Kihangosítás bekapcsolása", "Turn speakerphone on", "Freisprechen einschalten"))
                 Button(action: { Task { await model.leaveVoice() } }) {
                     Text("✕").frame(maxWidth: .infinity).padding(.vertical, 8).background(Color.red).cornerRadius(8)
                 }.buttonStyle(.plain)
@@ -430,7 +433,7 @@ struct SettingsView: View {
                         footer: Text(L("A hangbeállítások a következő csatlakozáskor lépnek életbe (lépj ki a szobából és vissza).", "Audio options apply the next time you join a room.", "Audio-Optionen gelten beim nächsten Beitritt."))) {
                     Toggle(L("Zajszűrés (pl. zörej, ha a kezedben van)", "Noise suppression (e.g. handling noise)", "Rauschunterdrückung (z. B. Griffgeräusche)"), isOn: $model.noiseSuppression)
                     Toggle(L("Visszhangszűrés", "Echo cancellation", "Echounterdrückung"), isOn: $model.echoCancellation)
-                    Toggle(L("Automatikus hangerő", "Automatic gain", "Automatische Verstärkung"), isOn: $model.autoGain)
+                    Toggle(L("Automatikus mikrofonerősítés", "Automatic microphone gain", "Automatische Mikrofonverstärkung"), isOn: $model.autoGain)
                     Button(L("iOS mikrofonmód (Hangkiemelés)…", "iOS microphone mode (Voice Isolation)…", "iOS-Mikrofonmodus (Stimmisolierung)…")) {
                         if #available(iOS 15.0, *) { AVCaptureDevice.showSystemUserInterface(.microphoneModes) }
                     }

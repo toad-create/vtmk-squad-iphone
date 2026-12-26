@@ -23,10 +23,11 @@ final class Model: ObservableObject {
 
     @Published var voiceRoom: Int? { didSet { UIApplication.shared.isIdleTimerDisabled = (voiceRoom != nil) } }
     @Published var micMuted = false
-    @Published var speakerOn = true
+    @Published var speakerOn = false
     @Published var speaking: Set<Int> = []
     @Published var passwordFor: RoomInfo?
     @Published var cameraOn = false
+    @Published private(set) var cameraChanging = false
     @Published var screenOn = false
     @Published var showScreenPicker = false
     private var screenReceiver: ScreenReceiver?
@@ -55,7 +56,7 @@ final class Model: ObservableObject {
     @Published var echoCancellation: Bool = UserDefaults.standard.object(forKey: "ec") as? Bool ?? true {
         didSet { UserDefaults.standard.set(echoCancellation, forKey: "ec") }
     }
-    @Published var autoGain: Bool = UserDefaults.standard.object(forKey: "agc") as? Bool ?? true {
+    @Published var autoGain: Bool = UserDefaults.standard.object(forKey: "agc") as? Bool ?? false {
         didSet { UserDefaults.standard.set(autoGain, forKey: "agc") }
     }
     private var autoJoinDone = false
@@ -297,6 +298,7 @@ final class Model: ObservableObject {
             await disconnectLK()
             let opts = AudioCaptureOptions(echoCancellation: echoCancellation, autoGainControl: autoGain, noiseSuppression: noiseSuppression)
             let r = Room(roomOptions: RoomOptions(defaultAudioCaptureOptions: opts))
+            applySpeaker()
             try await r.connect(url: url, token: token)
             lk = r
             voiceRoom = room.id
@@ -304,7 +306,6 @@ final class Model: ObservableObject {
             lastVoiceRoom = room.id
             passwordFor = nil
             try? await r.localParticipant.setMicrophone(enabled: !micMuted)
-            applySpeaker()
             startSpeakPoll()
             sendState()
         } catch let e as ApiError {
@@ -318,7 +319,6 @@ final class Model: ObservableObject {
         lastVoiceRoom = nil
         if voiceRoom == nil && lk == nil { return }
         voiceRoom = nil
-        cameraOn = false
         stopScreen()
         videos = []
         speaking = []
@@ -328,7 +328,10 @@ final class Model: ObservableObject {
     }
 
     private func disconnectLK() async {
-        if let r = lk { lk = nil; await r.disconnect() }
+        guard let r = lk else { return }
+        lk = nil
+        cameraOn = false
+        await r.disconnect()
     }
 
     func toggleMic() {
@@ -339,11 +342,30 @@ final class Model: ObservableObject {
     }
 
     func toggleCamera() {
-        guard let r = lk else { return }
-        let on = !cameraOn
+        guard let r = lk, !cameraChanging else { return }
+        cameraChanging = true
+        let enable = !cameraOn
         Task {
-            do { try await r.localParticipant.setCamera(enabled: on); cameraOn = on }
-            catch { self.error = error.localizedDescription }
+            defer { cameraChanging = false }
+            let participant = r.localParticipant
+            do {
+                if enable {
+                    try await participant.setCamera(enabled: true)
+                } else if let camera = participant.getTrackPublication(source: .camera) as? LocalTrackPublication {
+                    // Removing the publication tells other clients to remove the video tile.
+                    // LiveKit also stops local camera capture when unpublishing.
+                    try await participant.unpublish(publication: camera)
+                }
+            } catch {
+                if lk === r { self.error = error.localizedDescription }
+            }
+            guard lk === r else { return }
+            if let camera = participant.getTrackPublication(source: .camera) {
+                cameraOn = camera.track != nil && !camera.isMuted
+            } else {
+                cameraOn = false
+            }
+            refreshVideos(r)
         }
     }
 
