@@ -4,6 +4,8 @@ import LiveKit
 import CoreMedia
 import UIKit
 import CoreVideo
+import AVFoundation
+import os
 
 @MainActor
 final class Model: ObservableObject {
@@ -33,6 +35,8 @@ final class Model: ObservableObject {
     private var screenReceiver: ScreenReceiver?
     private var screenTrack: LocalVideoTrack?
     private var screenPub: LocalTrackPublication?
+    private var joinSound: AVAudioPlayer?
+    private let mediaLog = Logger(subsystem: "hu.vtmk.squad", category: "Media")
     @Published var videos: [VideoTile] = []
 
     struct VideoTile: Identifiable {
@@ -66,7 +70,7 @@ final class Model: ObservableObject {
         set { if let v = newValue { defaults.set(v, forKey: "lastVoice") } else { defaults.removeObject(forKey: "lastVoice") } }
     }
     private var pingTask: Task<Void, Never>?
-    private var rejoining = false
+    private var joiningVoice = false
 
     private var wsTask: URLSessionWebSocketTask?
     private var generation = 0
@@ -289,6 +293,10 @@ final class Model: ObservableObject {
     // MARK: hang
 
     func joinVoice(_ room: RoomInfo, password: String?) async {
+        guard !joiningVoice, voiceRoom != room.id || lk?.connectionState != .connected else { return }
+        let announce = voiceRoom != room.id
+        joiningVoice = true
+        defer { joiningVoice = false }
         do {
             var body: [String: Any] = [:]
             if let p = password, !p.isEmpty { body["password"] = p }
@@ -298,7 +306,6 @@ final class Model: ObservableObject {
             await disconnectLK()
             let opts = AudioCaptureOptions(echoCancellation: echoCancellation, autoGainControl: autoGain, noiseSuppression: noiseSuppression)
             let r = Room(roomOptions: RoomOptions(defaultAudioCaptureOptions: opts))
-            applySpeaker()
             try await r.connect(url: url, token: token)
             lk = r
             voiceRoom = room.id
@@ -306,7 +313,10 @@ final class Model: ObservableObject {
             lastVoiceRoom = room.id
             passwordFor = nil
             try? await r.localParticipant.setMicrophone(enabled: !micMuted)
-            startSpeakPoll()
+            guard lk === r else { return }
+            applySpeaker()
+            if announce { playJoinSound() }
+            startSpeakPoll(r)
             sendState()
         } catch let e as ApiError {
             if e.code == "room_locked" { passwordFor = room } else { error = e.message }
@@ -329,8 +339,11 @@ final class Model: ObservableObject {
 
     private func disconnectLK() async {
         guard let r = lk else { return }
+        stopScreen()
         lk = nil
         cameraOn = false
+        videos = []
+        speaking = []
         await r.disconnect()
     }
 
@@ -345,18 +358,29 @@ final class Model: ObservableObject {
         guard let r = lk, !cameraChanging else { return }
         cameraChanging = true
         let enable = !cameraOn
+        if enable && !canShare(.camera, in: r) {
+            cameraChanging = false
+            return
+        }
         Task {
             defer { cameraChanging = false }
             let participant = r.localParticipant
             do {
                 if enable {
-                    try await participant.setCamera(enabled: true)
+                    guard try await participant.setCamera(enabled: true) != nil else {
+                        if lk === r {
+                            error = L("A kamera nem indult el.", "The camera did not start.", "Die Kamera wurde nicht gestartet.")
+                        }
+                        return
+                    }
+                    mediaLog.info("Camera published")
                 } else if let camera = participant.trackPublications.values.first(where: { $0.source == .camera }) as? LocalTrackPublication {
                     // Removing the publication tells other clients to remove the video tile.
                     // LiveKit also stops local camera capture when unpublishing.
                     try await participant.unpublish(publication: camera)
                 }
             } catch {
+                mediaLog.error("Camera operation failed: \((error as NSError).code, privacy: .public)")
                 if lk === r { self.error = error.localizedDescription }
             }
             guard lk === r else { return }
@@ -372,20 +396,40 @@ final class Model: ObservableObject {
     /// Teljes képernyő megosztása: az iOS rendszer-közvetítő (ReplayKit) képkockákat küld a kiegészítőn át ide.
     func toggleScreen() {
         if screenOn { stopScreen(); return }
-        guard lk != nil else { return }
+        guard let r = lk, canShare(.screenShareVideo, in: r) else { return }
+        guard BroadcastPicker.uploadExtensionID() != nil else {
+            error = L("Hiányzik az iOS képernyőmegosztó kiegészítő.",
+                      "The iOS screen sharing extension is missing.",
+                      "Die iOS-Bildschirmfreigabe-Erweiterung fehlt.")
+            return
+        }
         let rec = ScreenReceiver()
-        rec.onFrame = { [weak self] pixels in self?.pushScreenFrame(pixels) }
-        rec.onConnected = { [weak self] in self?.showScreenPicker = false }
-        rec.onEnded = { [weak self] in self?.stopScreen() }
+        rec.onFrame = { [weak self, weak rec] pixels in
+            guard let self, let rec, self.screenReceiver === rec else { return }
+            self.pushScreenFrame(pixels)
+        }
+        rec.onConnected = { [weak self, weak rec] in
+            guard let self, let rec, self.screenReceiver === rec else { return }
+            self.showScreenPicker = false
+            self.mediaLog.info("ReplayKit connected")
+        }
+        rec.onEnded = { [weak self, weak rec] in
+            guard let self, let rec, self.screenReceiver === rec else { return }
+            self.stopScreen()
+        }
         do { try rec.start() } catch { self.error = "A képernyőmegosztás nem indítható: \(error.localizedDescription)"; return }
         screenReceiver = rec
         screenOn = true
         showScreenPicker = true
         // Ha egy perc alatt nem indul el a rendszer-közvetítés, leáll a várakozás.
-        Task { [weak self] in
+        Task { [weak self, weak rec] in
             try? await Task.sleep(nanoseconds: 60_000_000_000)
-            guard let self = self, self.screenOn, self.screenTrack == nil else { return }
+            guard let self, let rec, self.screenReceiver === rec, self.screenTrack == nil else { return }
             self.stopScreen()
+            self.mediaLog.error("ReplayKit did not deliver a frame")
+            self.error = L("Az iOS közvetítő nem küldött képet.",
+                           "The iOS broadcast did not send any video.",
+                           "Die iOS-Übertragung hat keine Bilder gesendet.")
         }
     }
 
@@ -409,16 +453,39 @@ final class Model: ObservableObject {
                 do {
                     let pub = try await r.localParticipant.publish(videoTrack: track)
                     guard let self = self else { return }
-                    if self.screenOn && self.screenTrack === track { self.screenPub = pub }
-                    else { try? await r.localParticipant.unpublish(publication: pub) }
+                    if self.lk === r && self.screenOn && self.screenTrack === track {
+                        self.screenPub = pub
+                        self.mediaLog.info("Screen published")
+                    } else {
+                        try? await r.localParticipant.unpublish(publication: pub)
+                    }
                 } catch {
                     guard let self = self, self.screenTrack === track else { return }
-                    self.error = "A képernyő megosztása nem indult el: \(error.localizedDescription)"
+                    self.mediaLog.error("Screen publication failed: \((error as NSError).code, privacy: .public)")
+                    self.error = error.localizedDescription
                     self.stopScreen()
                 }
             }
         }
         if let cap = screenTrack?.capturer as? BufferCapturer, let sample = ScreenReceiver.sampleBuffer(from: pixels) { cap.capture(sample) }
+    }
+
+    private func canShare(_ source: Track.Source, in room: Room) -> Bool {
+        guard room.connectionState == .connected else {
+            error = L("A hangszoba még csatlakozik.", "The voice room is still connecting.",
+                      "Die Verbindung zum Sprachraum wird noch aufgebaut.")
+            return false
+        }
+        let permissions = room.localParticipant.permissions
+        guard permissions.canPublish,
+              permissions.canPublishSources.isEmpty || permissions.canPublishSources.contains(source.rawValue) else {
+            error = L("Ebben a hangszobában nincs jogosultságod ehhez a megosztáshoz.",
+                      "You do not have permission for this type of sharing in this voice room.",
+                      "Du hast keine Berechtigung für diese Freigabe in diesem Sprachraum.")
+            mediaLog.error("Sharing denied for source \(source.rawValue, privacy: .public)")
+            return false
+        }
+        return true
     }
 
     private func refreshVideos(_ r: Room) {
@@ -434,7 +501,10 @@ final class Model: ObservableObject {
             let uid = Int((p.identity?.stringValue ?? "").dropFirst()) ?? -1
             collect(p, members.first { $0.id == uid }?.name ?? (p.name ?? ""))
         }
-        if out.map({ $0.id }) != videos.map({ $0.id }) { videos = out }
+        out.sort { $0.id < $1.id }
+        if out.count != videos.count || zip(out, videos).contains(where: { pair in
+            pair.0.id != pair.1.id || pair.0.name != pair.1.name || pair.0.track !== pair.1.track
+        }) { videos = out }
     }
 
     func toggleSpeaker() {
@@ -446,19 +516,31 @@ final class Model: ObservableObject {
         AudioManager.shared.isSpeakerOutputPreferred = speakerOn
     }
 
-    private func startSpeakPoll() {
+    private func playJoinSound() {
+        if joinSound == nil, let url = Bundle.main.url(forResource: "room-join", withExtension: "wav") {
+            joinSound = try? AVAudioPlayer(contentsOf: url)
+        }
+        if let joinSound {
+            joinSound.currentTime = 0
+            joinSound.play()
+        }
+    }
+
+    private func startSpeakPoll(_ initialRoom: Room) {
         speakTask?.cancel()
+        var peers = Set(initialRoom.remoteParticipants.keys)
         speakTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self = self else { return }
-                if let r = self.lk, r.connectionState == .disconnected, let room = self.voiceRoom, !self.rejoining,
+                if let r = self.lk, r.connectionState == .disconnected, let room = self.voiceRoom, !self.joiningVoice,
                    let info = self.rooms.first(where: { $0.id == room }) {
                     // A hangkapcsolat megszakadt (pl. zárolt képernyő): magától újracsatlakozik ugyanabba a szobába.
-                    self.rejoining = true
                     await self.joinVoice(info, password: self.voicePassword)
-                    self.rejoining = false
                 }
-                if let r = self.lk {
+                if let r = self.lk, r.connectionState == .connected {
+                    let connectedPeers = Set(r.remoteParticipants.keys)
+                    if !connectedPeers.isSubset(of: peers) { self.playJoinSound() }
+                    peers = connectedPeers
                     var out = Set<Int>()
                     for p in r.remoteParticipants.values where p.isSpeaking {
                         if let s = p.identity?.stringValue, s.hasPrefix("u"), let id = Int(s.dropFirst()) { out.insert(id) }

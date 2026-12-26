@@ -48,6 +48,28 @@ jobs:
             exit 1
           fi
           echo "Talalt app: $APP"
+          python3 - "$APP" <<'PY'
+          import plistlib
+          import sys
+          import wave
+          from pathlib import Path
+
+          app = Path(sys.argv[1])
+          host = plistlib.loads((app / "Info.plist").read_bytes())
+          expected_version = (host["CFBundleShortVersionString"], host["CFBundleVersion"])
+          extension_types = set()
+          for extension in (app / "PlugIns").glob("*.appex"):
+              info = plistlib.loads((extension / "Info.plist").read_bytes())
+              version = (info["CFBundleShortVersionString"], info["CFBundleVersion"])
+              if version != expected_version:
+                  sys.exit(f"{extension.name} has version {version}, expected {expected_version}")
+              extension_types.add(info["NSExtension"]["NSExtensionPointIdentifier"])
+          if not {"com.apple.broadcast-services-upload", "com.apple.broadcast-services-setupui"} <= extension_types:
+              sys.exit("ReplayKit broadcast or setup extension is missing")
+          with wave.open(str(app / "room-join.wav"), "rb") as sound:
+              if not sound.getnframes():
+                  sys.exit("The room join sound is empty")
+          PY
           cp -R "$APP" out/Payload/
           (cd out && zip -qr VTMK-SQUAD-iPhone.ipa Payload && rm -rf Payload)
       - uses: actions/upload-artifact@v4

@@ -393,7 +393,8 @@ struct VideoStrip: View {
     @State private var big: String?
 
     var body: some View {
-        let shown = big.flatMap { id in model.videos.filter { $0.id == id } } ?? model.videos
+        let enlarged = model.videos.first { $0.id == big }
+        let shown = enlarged.map { [$0] } ?? model.videos
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(shown) { v in
@@ -401,9 +402,9 @@ struct VideoStrip: View {
                         SwiftUIVideoView(v.track, layoutMode: .fit).background(Color.black)
                         Text((v.isScreen ? "🖥 " : "📹 ") + v.name).font(.caption).padding(4).background(Color.black.opacity(0.6))
                     }
-                    .frame(width: big == nil ? 240 : UIScreen.main.bounds.width - 16, height: 135)
+                    .frame(width: enlarged == nil ? 240 : UIScreen.main.bounds.width - 16, height: 135)
                     .cornerRadius(8)
-                    .onTapGesture { big = (big == nil) ? v.id : nil }
+                    .onTapGesture { big = enlarged == nil ? v.id : nil }
                 }
             }.padding(8)
         }
