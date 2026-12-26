@@ -2,7 +2,7 @@ name: VTMK SQUAD iPhone
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/ios-camera-audio']
     paths: ['ios/**', '.github/workflows/ios.yml']
     tags: ['ios-v*']
   workflow_dispatch:
