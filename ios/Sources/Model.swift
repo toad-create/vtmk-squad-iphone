@@ -351,7 +351,7 @@ final class Model: ObservableObject {
             do {
                 if enable {
                     try await participant.setCamera(enabled: true)
-                } else if let camera = participant.getTrackPublication(source: .camera) as? LocalTrackPublication {
+                } else if let camera = participant.trackPublications.values.first(where: { $0.source == .camera }) as? LocalTrackPublication {
                     // Removing the publication tells other clients to remove the video tile.
                     // LiveKit also stops local camera capture when unpublishing.
                     try await participant.unpublish(publication: camera)
@@ -360,7 +360,7 @@ final class Model: ObservableObject {
                 if lk === r { self.error = error.localizedDescription }
             }
             guard lk === r else { return }
-            if let camera = participant.getTrackPublication(source: .camera) {
+            if let camera = participant.trackPublications.values.first(where: { $0.source == .camera }) {
                 cameraOn = camera.track != nil && !camera.isMuted
             } else {
                 cameraOn = false
