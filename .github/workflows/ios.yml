@@ -12,13 +12,16 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app || true
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app
       - name: Project
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
         working-directory: ios
         run: |
           brew install xcodegen
