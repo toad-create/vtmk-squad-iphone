@@ -351,6 +351,7 @@ struct VoiceBar: View {
                 barButton(model.micMuted ? "🔇" : "🎤") { model.toggleMic() }
                 barButton(model.screenOn ? "🟥🖥" : "🖥") { model.toggleScreen() }
                 barButton(model.cameraOn ? "📹" : "📷") { model.toggleCamera() }
+                if model.cameraOn { barButton("🔄") { model.switchCamera() } }
                 barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
                 Button(action: { Task { await model.leaveVoice() } }) {
                     Text("✕").frame(maxWidth: .infinity).padding(.vertical, 8).background(Color.red).cornerRadius(8)

@@ -347,6 +347,17 @@ final class Model: ObservableObject {
         }
     }
 
+    /// Váltás az előlapi és a hátsó kamera között, a megosztás leállítása nélkül.
+    func switchCamera() {
+        guard cameraOn,
+              let track = lk?.localParticipant.firstCameraVideoTrack as? LocalVideoTrack,
+              let capturer = track.capturer as? CameraCapturer else { return }
+        Task {
+            do { try await capturer.switchCameraPosition() }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
     /// Teljes képernyő megosztása: az iOS rendszer-közvetítő (ReplayKit) képkockákat küld a kiegészítőn át ide.
     func toggleScreen() {
         if screenOn { stopScreen(); return }
