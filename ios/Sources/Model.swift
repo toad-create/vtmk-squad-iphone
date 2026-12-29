@@ -89,13 +89,47 @@ final class Model: ObservableObject {
             defaults.removeObject(forKey: "lastVoice")
         }
         if let token = defaults.string(forKey: "token"), !token.isEmpty {
-            Api.token = token
-            loggedIn = true
-            connectWs()
+            busy = true
+            Task { await restoreSession(token) }
         }
     }
 
     // MARK: belépés
+
+    private func restoreSession(_ token: String) async {
+        Api.token = token
+        defer { busy = false }
+        do {
+            try await verifySession()
+            loggedIn = true
+            connectWs()
+        } catch let failure as ApiError {
+            if failure.status == 401 || failure.status == 403 { logout() }
+            error = sessionError(failure)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func verifySession() async throws {
+        try await Api.call("GET", "/api/state")
+    }
+
+    private func sessionError(_ failure: ApiError) -> String {
+        switch failure.code {
+        case "device_banned":
+            return L("Ez az eszköz ki van tiltva a VTMK Squadból.", "This device is banned from VTMK Squad.", "Dieses Gerät ist für VTMK Squad gesperrt.")
+        case "device_unavailable":
+            return L("Az eszközazonosító nem érhető el. Oldd fel az iPhone-t, majd próbáld újra.", "The device ID is unavailable. Unlock your iPhone and try again.", "Die Geräte-ID ist nicht verfügbar. Entsperre dein iPhone und versuche es erneut.")
+        case "device_required", "unauthorized":
+            return L("Jelentkezz be újra az eszköz összekapcsolásához.", "Sign in again to link this device.", "Melde dich erneut an, um dieses Gerät zu verknüpfen.")
+        default:
+            if failure.status == 401 && failure.code != "bad_credentials" {
+                return sessionError(ApiError(status: 401, code: "unauthorized", message: ""))
+            }
+            return failure.status == 402 ? "This server is locked: the licence is not active." : failure.message
+        }
+    }
 
     func signIn(login: String, password: String) async {
         await authenticate(path: "/api/login", body: ["login": login.trimmingCharacters(in: .whitespaces), "password": password], login: login)
@@ -106,6 +140,7 @@ final class Model: ObservableObject {
     }
 
     private func authenticate(path: String, body: [String: Any], login: String) async {
+        guard !busy else { return }
         busy = true; error = nil
         defer { busy = false }
         do {
@@ -120,7 +155,7 @@ final class Model: ObservableObject {
             loggedIn = true
             connectWs()
         } catch let e as ApiError {
-            error = e.status == 402 ? "This server is locked: the licence is not active." : e.message
+            error = sessionError(e)
         } catch {
             self.error = error.localizedDescription
         }
@@ -144,6 +179,7 @@ final class Model: ObservableObject {
         Task { await leaveVoice() }
         generation += 1
         wsTask?.cancel(with: .goingAway, reason: nil); wsTask = nil
+        pingTask?.cancel(); pingTask = nil
         defaults.removeObject(forKey: "token"); Api.token = ""
         rooms = []; members = []; me = nil; chatRoom = nil; messages = [:]; unread = [:]
         loggedIn = false
@@ -188,6 +224,16 @@ final class Model: ObservableObject {
                 if gen != generation { return }
                 online = false
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard gen == generation, loggedIn else { return }
+                do {
+                    try await verifySession()
+                } catch let failure as ApiError where failure.status == 401 || failure.status == 403 {
+                    if gen == generation {
+                        logout()
+                        self.error = sessionError(failure)
+                    }
+                    return
+                } catch { }
                 if gen == generation && loggedIn { connectWs() }
                 return
             }
@@ -253,6 +299,9 @@ final class Model: ObservableObject {
             Task { await leaveVoice() }
         case "moved":
             if let id = ev["room_id"] as? Int, let r = rooms.first(where: { $0.id == id }) { Task { await joinVoice(r, password: nil) } }
+        case "device_banned", "device_required":
+            logout()
+            error = sessionError(ApiError(status: 403, code: type, message: ""))
         case "banned":
             logout()
         default: break
