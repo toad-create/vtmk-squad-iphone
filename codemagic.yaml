@@ -1,0 +1,21 @@
+workflows:
+  squad:
+    name: VTMK Squad IPA
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build IPA
+        script: |
+          set -e
+          which xcodegen || brew install xcodegen
+          cd ios
+          xcodegen generate
+          xcodebuild -project VTMKSquad.xcodeproj -scheme VTMKSquad -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -qr VTMK-SQUAD-iPhone.ipa Payload
+    artifacts:
+      - ios/VTMK-SQUAD-iPhone.ipa
