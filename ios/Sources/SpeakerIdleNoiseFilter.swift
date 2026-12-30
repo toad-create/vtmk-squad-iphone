@@ -2,14 +2,15 @@ import Foundation
 import LiveKit
 
 /// Reduces the remote noise floor on speakerphone without hard-muting quiet speech.
-final class SpeakerIdleNoiseFilter: NSObject, AudioCustomProcessingDelegate {
+final class SpeakerIdleNoiseFilter: NSObject, AudioCustomProcessingDelegate, @unchecked Sendable {
+    // WebRTC serializes the processor's initialization, render callbacks and release.
     private static let idleGain: Float = 0.035
     // LiveKit's raw Float buffers use the Int16 sample scale. 52 is about -56 dBFS.
     private static let openPower: Float = 52 * 52
     private static let closePower: Float = 29 * 29
 
     private var sampleRate: Float = 48_000
-    private var gain = idleGain
+    private var gain = SpeakerIdleNoiseFilter.idleGain
     private var holdFrames = 0
     private var attack: Float = 0
     private var release: Float = 0
