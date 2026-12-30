@@ -36,6 +36,7 @@ final class Model: ObservableObject {
     private var screenTrack: LocalVideoTrack?
     private var screenPub: LocalTrackPublication?
     private var joinSound: AVAudioPlayer?
+    private let speakerIdleFilter = SpeakerIdleNoiseFilter()
     private let mediaLog = Logger(subsystem: "hu.vtmk.squad", category: "Media")
     @Published var videos: [VideoTile] = []
 
@@ -358,7 +359,16 @@ final class Model: ObservableObject {
             guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let url = j["url"] as? String, let token = j["token"] as? String else { return }
             await disconnectLK()
-            let opts = AudioCaptureOptions(echoCancellation: echoCancellation, autoGainControl: autoGain, noiseSuppression: noiseSuppression)
+            let audio = AudioManager.shared
+            audio.isSpeakerOutputPreferred = speakerOn
+            if echoCancellation && !audio.isPlatformVoiceProcessingAllowed {
+                do { try audio.setPlatformVoiceProcessingAllowed(true) }
+                catch { mediaLog.warning("Apple voice processing unavailable: \((error as NSError).code, privacy: .public)") }
+            }
+            let opts = AudioCaptureOptions(
+                echoCancellation: echoCancellation, autoGainControl: autoGain,
+                noiseSuppression: noiseSuppression, highpassFilter: noiseSuppression
+            )
             let r = Room(roomOptions: RoomOptions(defaultAudioCaptureOptions: opts))
             try await r.connect(url: url, token: token)
             lk = r
@@ -399,6 +409,7 @@ final class Model: ObservableObject {
         videos = []
         speaking = []
         await r.disconnect()
+        removeSpeakerIdleFilter()
     }
 
     func toggleMic() {
@@ -591,7 +602,26 @@ final class Model: ObservableObject {
     }
 
     private func applySpeaker() {
-        AudioManager.shared.isSpeakerOutputPreferred = speakerOn
+        let audio = AudioManager.shared
+        audio.isSpeakerOutputPreferred = speakerOn
+        if audio.isVoiceProcessingAGCEnabled != autoGain {
+            audio.isVoiceProcessingAGCEnabled = autoGain
+        }
+        if speakerOn {
+            if audio.renderPreProcessingDelegate !== speakerIdleFilter {
+                audio.renderPreProcessingDelegate = speakerIdleFilter
+                mediaLog.info("Speakerphone idle-noise attenuation enabled")
+            }
+        } else {
+            removeSpeakerIdleFilter()
+        }
+    }
+
+    private func removeSpeakerIdleFilter() {
+        let audio = AudioManager.shared
+        if audio.renderPreProcessingDelegate === speakerIdleFilter {
+            audio.renderPreProcessingDelegate = nil
+        }
     }
 
     private func playJoinSound() {
