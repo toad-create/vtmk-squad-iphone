@@ -447,6 +447,30 @@ final class Model: ObservableObject {
         }
     }
 
+    func switchCamera() {
+        guard cameraOn, !cameraChanging, let r = lk, r.connectionState == .connected,
+              let publication = r.localParticipant.trackPublications.values.first(where: { $0.source == .camera }),
+              let track = publication.track as? LocalVideoTrack,
+              let capturer = track.capturer as? CameraCapturer else { return }
+
+        cameraChanging = true
+        let previousOptions = capturer.options
+        Task {
+            defer { cameraChanging = false }
+            do {
+                // Keep the published track so remote viewers stay subscribed.
+                if try await capturer.switchCameraPosition() { return }
+            } catch {
+                mediaLog.error("Camera switch failed: \((error as NSError).code, privacy: .public)")
+            }
+
+            guard lk === r else { return }
+            _ = try? await capturer.set(options: previousOptions)
+            guard lk === r else { return }
+            error = L("A kameraváltás nem sikerült.", "Could not switch cameras.", "Die Kamera konnte nicht gewechselt werden.")
+        }
+    }
+
     /// Teljes képernyő megosztása: az iOS rendszer-közvetítő (ReplayKit) képkockákat küld a kiegészítőn át ide.
     func toggleScreen() {
         if screenOn { stopScreen(); return }

@@ -337,6 +337,11 @@ struct VoiceBar: View {
                 barButton(model.cameraOn ? "📹" : "📷") { model.toggleCamera() }
                     .disabled(model.cameraChanging)
                     .accessibilityLabel(model.cameraOn ? L("Kamera kikapcsolása", "Turn camera off", "Kamera ausschalten") : L("Kamera bekapcsolása", "Turn camera on", "Kamera einschalten"))
+                if model.cameraOn {
+                    barButton("🔄") { model.switchCamera() }
+                        .disabled(model.cameraChanging)
+                        .accessibilityLabel(L("Kameraváltás", "Switch camera", "Kamera wechseln"))
+                }
                 barButton(model.speakerOn ? "🔊" : "📞") { model.toggleSpeaker() }
                     .accessibilityLabel(model.speakerOn ? L("Kihangosítás kikapcsolása", "Turn speakerphone off", "Freisprechen ausschalten") : L("Kihangosítás bekapcsolása", "Turn speakerphone on", "Freisprechen einschalten"))
                 Button(action: { Task { await model.leaveVoice() } }) {
