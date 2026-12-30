@@ -2,7 +2,7 @@ name: VTMK SQUAD iPhone
 
 on:
   push:
-    branches: ['codex/ios-device-macos15']
+    branches: ['codex/ios-camera-switch-macos26-intel']
     paths: ['ios/**', '.github/workflows/ios.yml']
     tags: ['ios-v*']
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
